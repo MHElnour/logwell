@@ -5,7 +5,7 @@ import type { TaskInput } from "../../src/app/TaskService";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { addDays } from "../../src/domain/time";
 import type { DateSpec } from "../../src/domain/types";
-import { type AppMount, U1Host, at, click, dateLine, drawn, fakePopoverLayout, fakeResizeObserver, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, notePicker, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, timeLine, typeInto, undoDepth } from "./app-helpers";
+import { type AppMount, U1Host, at, click, dateLine, drawn, fakePopoverLayout, fakeResizeObserver, holdQueue, keydown, labelledBy, menuItem, mountApp, mountNode, openProp, pickerField, pickerRow, pickerTexts, popDay, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, quickPick, recordNotices, settle, sidebarItem, text, timeLine, typeInto, undoDepth } from "./app-helpers";
 import { requestRepeatEdit } from "../../src/ui/repeatActions";
 import { detailsDateText, fullDate } from "../../src/ui/format";
 import { rule } from "../domain/recurrence-fixtures";
@@ -961,11 +961,67 @@ describe("details pane", () => {
 			await settle();
 		};
 
-		/** The details of a task over the files Plan.md and Archive/Plan.md, with a note picker that works as Obsidian's. */
+		describe("the note picker", () => {
+			/** The picker of a task whose note is `linked` (none when null), over `files`. */
+			const openCard = async (linked: string | null, ...files: string[]) => {
+				const { h, root } = await mountApp();
+				for (const path of files) h.notes.files.set(path, "body");
+				const { task } = await h.app.tasks.create({ title: "Noted" });
+				if (linked !== null) await h.app.tasks.linkNote(task.id, linked);
+				const d = await openTask(root, "Noted");
+				await pressButton(d, linked === null ? "Link existing note" : h.notes.files.has(linked) ? "Change" : "Relink");
+				const note = () => h.app.store.state.tasks.get(task.id)!.descriptionNote?.path;
+				return { h, d, note };
+			};
+			const rows = (d: HTMLElement) => qa(d, ".cp-picker-pop .cp-opt").map((row) => [text(row.querySelector(".cp-opt-label")), text(row.querySelector(".cp-opt-hint"))]);
+
+			it("offers each Markdown note by its name, with its folder; a note of the vault's root has none", async () => {
+				const { d } = await openCard(null, "Work/Plans/Roadmap.md", "Budget.md", "Work/data.csv");
+				expect(document.activeElement).toBe(pickerField(d));
+				expect(rows(d)).toEqual([["Budget", ""], ["Roadmap", "Work/Plans"]]);
+			});
+
+			it("tells notes of one name apart by their full path on hover", async () => {
+				const paths = ["Work/Clients/Acme/Meeting.md", "Work/Clients/Beta/Meeting.md"];
+				const { d } = await openCard(null, ...paths);
+				const tooltips = qa(d, ".cp-picker-pop .cp-opt").map((row) => [row.querySelector<HTMLElement>(".cp-opt-label")!.title, row.querySelector<HTMLElement>(".cp-opt-hint")!.title]);
+				expect(tooltips).toEqual(paths.map((path) => [path, path]));
+			});
+
+			it("narrows by the note's name, and a pick links that note", async () => {
+				const { d, note } = await openCard(null, "Work/Plans/Roadmap.md", "Budget.md");
+				await typeInto(pickerField(d), "road");
+				expect(pickerTexts(d)).toEqual(["Roadmap"]);
+				await pressFocused("Enter");
+				await settle();
+				expect(note()).toBe("Work/Plans/Roadmap.md");
+				expect(d.querySelector(".cp-picker-pop")).toBeNull();
+			});
+
+			it.each<[string, string, string]>([
+				["Change", "Work/Roadmap.md", "Work/Roadmap.md"],
+				["Relink", "Gone.md", "Budget.md"],
+			])("%s marks the linked note, if it is there, and Escape keeps it and goes back to the button", async (name, linked, marked) => {
+				const { d, note } = await openCard(linked, "Budget.md", "Work/Roadmap.md");
+				expect(document.getElementById(pickerField(d).getAttribute("aria-activedescendant")!)).toBe(pickerRow(d, marked));
+				expect(qa(d, '.cp-picker-pop [aria-selected="true"]')).toEqual(linked === marked ? [pickerRow(d, linked)] : []);
+				await pressFocused("Escape");
+				await settle();
+				expect(note()).toBe(linked);
+				expect(d.querySelector(".cp-picker-pop")).toBeNull();
+				expect(document.activeElement).toBe(button(d, name));
+			});
+
+			it.each(["Change", "Unlink"])("%s closes the open picker", async (name) => {
+				const { d } = await openCard("Budget.md", "Budget.md");
+				await pressButton(d, name);
+				expect(d.querySelector(".cp-picker-pop")).toBeNull();
+			});
+		});
+
+		/** The details of a task over the files Plan.md and Archive/Plan.md. */
 		const openNoted = async () => {
-			const picker = notePicker();
 			const { h, host, root } = await mountApp();
-			host.pickNote = picker.pickNote;
 			h.notes.files.set("Plan.md", "body");
 			const { task } = await h.app.tasks.create({ title: "Noted" });
 			const d = await openTask(root, "Noted");
@@ -975,17 +1031,19 @@ describe("details pane", () => {
 				host.noteEvents.emit("note", "Plan.md");
 				await settle();
 			};
-			return { h, task, d, picker, lose };
+			/** Opens the note picker with the button `name` and picks Plan.md. */
+			const pickPlan = async (name: string) => {
+				await pressButton(d, name);
+				await click(pickerRow(d, "Plan.md"));
+				await settle();
+			};
+			return { h, task, d, lose, pickPlan };
 		};
 
 		it.each<[string, (m: Awaited<ReturnType<typeof openNoted>>) => Promise<void>, string]>([
 			[
 				"linking a note",
-				async ({ d, picker }) => {
-					await pressButton(d, "Link existing note");
-					picker.close("Plan.md");
-					await settle();
-				},
+				async ({ pickPlan }) => pickPlan("Link existing note"),
 				"Change",
 			],
 			[
@@ -1017,9 +1075,10 @@ describe("details pane", () => {
 		});
 
 		it("#351: the focus moved to another control before the link is written stays there", async () => {
-			const { d, picker } = await openNoted();
+			const { d } = await openNoted();
 			await pressButton(d, "Link existing note");
-			picker.close("Plan.md");
+			// The link is written after the card is gone: the focus moves before that.
+			pickerRow(d, "Plan.md").click();
 			const title = q<HTMLTextAreaElement>(d, ".cp-details-title");
 			title.focus();
 			await settle();
@@ -1031,11 +1090,7 @@ describe("details pane", () => {
 			[
 				"a refused link",
 				"linkNote",
-				async ({ d, picker }) => {
-					await pressButton(d, "Link existing note");
-					picker.close("Plan.md");
-					await settle();
-				},
+				async ({ pickPlan }) => pickPlan("Link existing note"),
 			],
 			[
 				"a refused unlink",
@@ -1049,22 +1104,20 @@ describe("details pane", () => {
 			[
 				"picking the note that is already linked",
 				"linkNote",
-				async ({ h, d, task, picker }) => {
+				async ({ h, task, pickPlan }) => {
 					await h.app.tasks.linkNote(task.id, "Plan.md");
 					await settle();
-					await pressButton(d, "Change");
-					picker.close("Plan.md");
-					await settle();
+					await pickPlan("Change");
 				},
 			],
 			[
 				"picking a note that was linked elsewhere while the picker was open",
 				"linkNote",
-				async ({ h, d, task, picker }) => {
+				async ({ h, d, task }) => {
 					await pressButton(d, "Link existing note");
 					await h.app.tasks.linkNote(task.id, "Plan.md");
 					await settle();
-					picker.close("Plan.md");
+					await click(pickerRow(d, "Plan.md"));
 					await settle();
 				},
 			],
@@ -1081,9 +1134,9 @@ describe("details pane", () => {
 		});
 
 		it("#351: a cancelled note picker leaves the focus on its button, and a link made elsewhere does not move it", async () => {
-			const { h, task, d, picker } = await openNoted();
+			const { h, task, d } = await openNoted();
 			await pressButton(d, "Link existing note");
-			picker.close(null);
+			await pressFocused("Escape");
 			await settle();
 			expect(document.activeElement).toBe(button(d, "Link existing note"));
 			(document.activeElement as HTMLElement).blur();

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ComingDates, FREQ_UNIT, MAX_END_COUNT, MAX_INTERVAL, ordinal, weekdayOf } from "../domain/recurrence";
 import { capitalize, pluralWord, wholeNumber } from "../domain/text";
 import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
-import { Icon, IconButton, type IconHost, SelectOptions, SrOnly } from "./common";
+import { ChoiceField } from "./ChoiceField";
+import { Icon, IconButton, type IconHost, SrOnly } from "./common";
 import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, type ReadDate, typeFromDay } from "./DateField";
 import { fullDate } from "./format";
 import { useUniqueId } from "./hooks";
@@ -266,6 +267,8 @@ function Weekdays({ draft, set, weekStart, implied }: DraftProps & { implied: We
 /** The day of a monthly repeat: its number, a weekday of the month or the last day. */
 function MonthDay({ host, draft, set, weekStart }: DraftProps & { host: IconHost }) {
 	const id = useUniqueId("cp-repeat-month");
+	const whichId = useUniqueId("cp-repeat-which");
+	const weekdayId = useUniqueId("cp-repeat-weekday");
 	const groupRef = useRef<HTMLDivElement>(null);
 	const pick = (patch: Partial<RepeatDraft>) => set({ ...patch, after: false });
 	const onKeyDown = (e: KeyboardEvent) => {
@@ -294,14 +297,6 @@ function MonthDay({ host, draft, set, weekStart }: DraftProps & { host: IconHost
 			</span>
 		</button>
 	);
-	const select = (label: string, value: string, options: readonly { value: string; label: string }[], onValue: (value: string) => void) => (
-		<span class="cp-repeat-select">
-			<select aria-label={label} value={value} onChange={(e) => onValue(e.currentTarget.value)}>
-				<SelectOptions options={options} chosen={value} />
-			</select>
-			<Icon host={host} icon={ICON.chevronDown} />
-		</span>
-	);
 	return (
 		<>
 			<SrOnly id={id}>Day of the month</SrOnly>
@@ -309,8 +304,28 @@ function MonthDay({ host, draft, set, weekStart }: DraftProps & { host: IconHost
 				<div>{radio("day", `On the ${ordinal(draft.monthDay)}`, draft.monthDay > 28 ? "or the last day" : undefined)}</div>
 				<div>
 					{radio("nth", "On the")}
-					{select("Which one", String(draft.nthN), NTH_OPTIONS.map((o) => ({ value: String(o.n), label: o.label })), (n) => pick({ monthKind: "nth", nthN: Number(n) as NthValue }))}
-					{select("Weekday", draft.nthWeekday, weekdaysFrom(weekStart).map((d) => ({ value: d, label: WEEKDAY_LONG[d] })), (d) => pick({ monthKind: "nth", nthWeekday: d as Weekday }))}
+					<SrOnly id={whichId}>Which one</SrOnly>
+					<span class="cp-repeat-select">
+						<ChoiceField
+							host={host}
+							labelledBy={whichId}
+							options={NTH_OPTIONS.map((o) => ({ id: String(o.n), label: o.label }))}
+							value={String(draft.nthN)}
+							fitsValue
+							onPick={(n) => pick({ monthKind: "nth", nthN: Number(n) as NthValue })}
+						/>
+					</span>
+					<SrOnly id={weekdayId}>Weekday</SrOnly>
+					<span class="cp-repeat-select">
+						<ChoiceField
+							host={host}
+							labelledBy={weekdayId}
+							options={weekdaysFrom(weekStart).map((d) => ({ id: d, label: WEEKDAY_LONG[d] }))}
+							value={draft.nthWeekday}
+							fitsValue
+							onPick={(d) => pick({ monthKind: "nth", nthWeekday: d })}
+						/>
+					</span>
 				</div>
 				<div>{radio("lastDay", "On the last day")}</div>
 			</div>

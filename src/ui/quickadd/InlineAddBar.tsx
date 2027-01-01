@@ -36,7 +36,7 @@ export function InlineAddBar({ host, preset, ariaLabel, placeholder, cls }: {
 				placeholder={placeholder}
 				weekStart={host.settings().weekStart}
 				host={host}
-				pickNote={() => host.pickNote()}
+				notePaths={() => host.notePaths()}
 			/>
 		</div>
 	);

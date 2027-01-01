@@ -2,7 +2,7 @@
 import type { App } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { TagNames, resolveTagName } from "../../src/domain/tags";
-import { resolveNoteLinks } from "../../src/obsidian/noteLinks";
+import { notePaths, resolveNoteLinks } from "../../src/obsidian/noteLinks";
 import { QuickAddSuggest } from "../../src/obsidian/suggest";
 import { applyTokenChoice, noteInsertName, suggestNotes } from "../../src/obsidian/tokenChoice";
 import { fileOf } from "./fake-vault";
@@ -77,6 +77,12 @@ function vaultWith(paths: string[]): App {
 }
 
 const app = vaultWith(["Plan.md", "Projects/Plan.md", "Archive/Plan.md", "Notes/Big note.md", "Projects/data.csv", "Archive/Plan.pdf", "Other/Plan.txt"]);
+
+describe("notePaths", () => {
+	it("lists the vault's Markdown notes by path", () => {
+		expect(notePaths(vaultWith(["Projects/Plan.md", "Projects/data.csv", "Archive/Plan.md", "Plan.md"]))).toEqual(["Archive/Plan.md", "Plan.md", "Projects/Plan.md"]);
+	});
+});
 
 describe("resolveNoteLinks", () => {
 	it("returns every basename match sorted by path", () => {

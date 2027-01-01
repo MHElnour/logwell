@@ -1,7 +1,6 @@
 [
 	{"rule":"copy","places":["src/domain/blockQuery.ts compileBlockQuery","src/obsidian/habitReminderHost.ts HabitReminderHost.showMany","src/ui/habits/TodayHabits.tsx names"],"size":13,"note":"Small: names joined with a comma"},
 	{"rule":"copy","places":["src/ui/TaskRow.tsx TaskRowView","src/ui/board/BoardCard.tsx BoardItem"],"size":10,"note":"Small: opening the task menu from a row and from a card"},
-	{"rule":"copy","places":["src/obsidian/QuickAddModal.ts QuickAddModal.onOpen","src/obsidian/host.ts ViewHost.pickNote"],"size":8,"note":"Small: the path of a picked note"},
 	{"rule":"similar","places":["src/app/FocusService.ts FocusService.pause","src/app/FocusService.ts FocusService.resume"],"size":45,"note":"Variants: pause and resume"},
 	{"rule":"similar","places":["src/app/FocusService.ts FocusService.skip","src/app/FocusService.ts FocusService.stop"],"size":35,"note":"Variants: skip and stop"},
 	{"rule":"similar","places":["src/domain/queries.ts hasPastDate","src/domain/queries.ts hasPastScheduleAndDeadline"],"size":30,"note":"Variants: one date past, both dates past"},

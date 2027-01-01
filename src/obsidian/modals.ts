@@ -203,12 +203,6 @@ export function pick<T>(app: App, items: T[], text: (item: T) => string, placeho
 	return new Promise((resolve) => new PickerModal(app, items, text, placeholder, resolve).open());
 }
 
-/** Vault Markdown files by path: only .md is linkable. */
-export function pickNote(app: App): Promise<TFile | null> {
-	const files = app.vault.getMarkdownFiles().sort((a, b) => a.path.localeCompare(b.path));
-	return pick(app, files, (f) => f.path, "Choose a note to link");
-}
-
 export function pickFolder(app: App, placeholder: string): Promise<TFolder | null> {
 	const folders = app.vault.getAllFolders(true).sort((a, b) => a.path.localeCompare(b.path));
 	return pick(app, folders, (f) => (f.isRoot() ? "/" : f.path), placeholder);

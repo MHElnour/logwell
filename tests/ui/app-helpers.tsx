@@ -58,13 +58,19 @@ afterAll(async () => {
 
 // -- The host and the app -----------------------------------------------------------------------------------------
 
+/** Draws an icon as Obsidian does: an unknown name leaves the element empty, a known one gets an svg child. */
+export function fakeSetIcon(el: HTMLElement, icon: string): void {
+	if (icon.startsWith("unknown-")) return;
+	el.setAttribute("data-icon", icon);
+	el.appendChild(el.ownerDocument.createElement("svg"));
+}
+
 /** A host that records notices, menus and opened notes, with scripted picker answers (UI tests). */
 export class U1Host implements UiHost {
 	readonly messages: string[] = [];
 	readonly menus: MenuSpec[] = [];
 	readonly opened: string[] = [];
 	readonly noteEvents = new EventBus<{ note: string }>();
-	nextCategory: string | null = null;
 	nextIcon: string | null | undefined = undefined;
 	constructor(protected readonly h: AppHarness) {}
 	get app() {
@@ -129,11 +135,8 @@ export class U1Host implements UiHost {
 	resolveNoteLinks(): string[] {
 		return [];
 	}
-	async pickNote(): Promise<string | null> {
-		return null;
-	}
-	async pickCategory() {
-		return this.nextCategory;
+	notePaths(): string[] {
+		return [...this.h.notes.files.keys()].filter((path) => path.endsWith(".md")).sort();
 	}
 	async pickIcon() {
 		return this.nextIcon;
@@ -156,10 +159,7 @@ export class U1Host implements UiHost {
 	async exportCsv() {}
 	async importBackup() {}
 	setIcon(el: HTMLElement, icon: string) {
-		// Like Obsidian: an unknown name leaves the element empty, a known one gets an svg child.
-		if (icon.startsWith("unknown-")) return;
-		el.setAttribute("data-icon", icon);
-		el.appendChild(el.ownerDocument.createElement("svg"));
+		fakeSetIcon(el, icon);
 	}
 }
 
@@ -331,7 +331,7 @@ export interface QuickFormOptions {
 	weekStart?: WeekStart;
 	eveningTime?: string;
 	keepOpen?: boolean;
-	pickNote?: () => Promise<string | null>;
+	notePaths?: () => string[];
 	resolveNote?: (text: string) => string[];
 	/** Where the form goes (the body by default). */
 	parent?: HTMLElement;
@@ -378,7 +378,7 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 		closeOverlay: () => false,
 		unmount,
 	};
-	const host: IconHost = { setIcon: (el, icon) => el.setAttribute("data-icon", icon) };
+	const host: IconHost = { setIcon: fakeSetIcon };
 	render(
 		<QuickAddForm
 			app={app}
@@ -387,7 +387,7 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 			weekStart={() => opts.weekStart ?? "MO"}
 			eveningTime={() => opts.eveningTime ?? "20:00"}
 			keepOpen={() => opts.keepOpen ?? false}
-			pickNote={opts.pickNote ?? (async () => null)}
+			notePaths={opts.notePaths ?? (() => [])}
 			resolveNote={opts.resolveNote ?? (() => [])}
 			host={host}
 			attachTokenSuggest={(input, onBind) => {
@@ -412,30 +412,6 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 	);
 	await settle();
 	return m;
-}
-
-/**
- * A note picker that does what Obsidian's dialog does, in its order: it takes the focus; `close` takes it off the page,
- * gives the focus back to what had it, if that is still there, and answers after that (null when cancelled).
- */
-export function notePicker() {
-	const picker = {
-		close: (_path: string | null): void => {
-			throw new Error("The picker is not open");
-		},
-		pickNote: () =>
-			new Promise<string | null>((resolve) => {
-				const opener = document.activeElement as HTMLElement;
-				const field = document.body.appendChild(document.createElement("input"));
-				field.focus();
-				picker.close = (path) => {
-					field.remove();
-					if (opener.isConnected) opener.focus();
-					window.setTimeout(() => resolve(path), 0);
-				};
-			}),
-	};
-	return picker;
 }
 
 /** The parts of a Quick Add form: the title input, the tools and their popovers, a day of the date popover's month. */
@@ -698,6 +674,21 @@ export async function openProp(pane: HTMLElement, id: PropertyId): Promise<HTMLE
 export const pickerField = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-picker-pop input");
 export const pickerTexts = (root: ParentNode) => qa(root, ".cp-picker-pop .cp-opt-label").map((el) => el.textContent);
 export const pickerRow = (root: ParentNode, id: string | null) => qa(root, ".cp-picker-pop .cp-opt").find((el) => el.id.endsWith(`-option-${id ?? ""}`))!;
+
+/** The field of a short list in `root` that is named `name` ("List", "Weekday"). */
+export const choiceField = (root: ParentNode, name: string) =>
+	qa<HTMLButtonElement>(root, ".cp-choice-field").find((field) => labelledBy(field)?.startsWith(`${name} `))!;
+
+/** Opens the card of a short list's field and returns its options. */
+export async function openChoice(field: HTMLButtonElement): Promise<HTMLElement[]> {
+	if (field.getAttribute("aria-expanded") !== "true") await click(field);
+	return qa(field.parentElement!, '[role="option"]');
+}
+
+/** Picks the option that reads `label` in the card of a short list's field. */
+export async function choose(field: HTMLButtonElement, label: string): Promise<void> {
+	await click((await openChoice(field)).find((option) => text(option) === label));
+}
 
 /** The line of a date popover of the details that holds the date as text, and the one with the time. */
 export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');

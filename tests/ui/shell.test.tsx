@@ -4,7 +4,7 @@ import { ACCENTS, DEFAULT_SETTINGS, sanitizeSettings } from "../../src/app/setti
 import { accentClass } from "../../src/ui/accent";
 import { ICON, listIcon } from "../../src/ui/icons";
 import { makeReadOnly } from "../app/harness";
-import { type AppMount, click, contextMenu, flushEffects, keydown, menuItem, mountApp, mountNode, notePicker, pressKey, pressPlain, q, settle, tagRow, typeInto } from "./app-helpers";
+import { type AppMount, click, contextMenu, flushEffects, keydown, menuItem, mountApp, mountNode, pickerRow, pressFocused, pressKey, pressPlain, q, settle, tagRow, typeInto } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 // Design tokens' markup hooks, page icons and sidebar, accent, empty states.
@@ -470,14 +470,14 @@ describe("undo shortcut", () => {
 
 	it.each(["Budget.md", null])("#4: the undo key after the note picker of the add bar (%s): the saved task stays", async (path) => {
 		const m = await withTasks();
-		const picker = notePicker();
-		m.host.pickNote = picker.pickNote;
+		m.h.notes.files.set("Budget.md", "");
 		await typeInto(q<HTMLInputElement>(m.root, ".cp-qa input"), "Pay rent");
 		await click(q(m.root, '.cp-qa-tool[data-tool="more"]'));
 		const row = q(m.root, '.cp-pop-row[data-row="note"]');
 		row.focus();
 		await click(row);
-		picker.close(path);
+		if (path === null) await pressFocused("Escape");
+		else await click(pickerRow(m.root, path));
 		await settle();
 		expect(ctrlZ(document.activeElement!)).toBe(false);
 		await settle();

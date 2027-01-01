@@ -74,7 +74,7 @@ When a task has several steps, you can add them as subtasks, one level deep.
 
 If you want more room to write about a task, you can link it to one note in your vault. The note stays an ordinary Markdown file, and Logwell stores only its path.
 
-- To use a note you already have, click **Link existing note** and pick it.
+- To use a note you already have, click **Link existing note**. Type part of its name and choose it. Each note shows its folder at the right.
 - To start a new one, click **Create description note**. This makes and opens an empty note named after the task in **Description note folder**, which is `Task notes` unless you change it. The folder is created when needed. If the name is taken, the new note gets a number, such as `Pay rent (2)`.
 - When you edit the note, the preview in the details updates. Click **Open note** to open it in a tab, or hold Alt (Option on Mac) to open it in a split.
 - To pick another note, click **Change**. To remove the link, click **Unlink**.

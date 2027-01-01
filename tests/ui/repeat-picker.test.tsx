@@ -16,7 +16,7 @@ import { detailsDateText, fullDate } from "../../src/ui/format";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom, withTime } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, typeInto } from "./app-helpers";
+import { choiceField, choose, click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openChoice, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, text, typeInto } from "./app-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 
 const ZONE = "Europe/Berlin";
@@ -56,7 +56,6 @@ const pressed = (root: ParentNode) => qa(root, '.cp-repeat-day[aria-pressed="tru
 const afterSwitch = (root: ParentNode) => q<HTMLButtonElement>(root, '[role="switch"]');
 const radio = (root: ParentNode, kind: string) => q<HTMLButtonElement>(root, `[role="radio"][data-kind="${kind}"]`);
 const chosen = (root: ParentNode) => qa(root, '[role="radio"][aria-checked="true"]').map((r) => r.dataset.kind);
-const select = (root: ParentNode, name: string) => q<HTMLSelectElement>(root, `select[aria-label="${name}"]`);
 const endButton = (root: ParentNode) => q<HTMLButtonElement>(root, ".cp-repeat-end");
 const endLine = (root: ParentNode) => q<HTMLInputElement>(root, '[aria-label="Type a date"]');
 
@@ -503,7 +502,7 @@ describe("the repeat picker", () => {
 				await click(afterSwitch(root));
 				expect(chosen(root)).toEqual(["nth"]);
 				await click(afterSwitch(root));
-				await typeInto(select(root, "Which one"), "2", "change");
+				await choose(choiceField(root, "Which one"), "2nd");
 				expect(chosen(root)).toEqual(["nth"]);
 				expect(afterSwitch(root).getAttribute("aria-checked")).toBe("false");
 				expect((await chosenBy()).rule.monthly).toEqual({ kind: "nth", n: 2, weekday: "FR" });
@@ -526,13 +525,13 @@ describe("the repeat picker", () => {
 				const group = q(root, '[role="radiogroup"]');
 				expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("Day of the month");
 				expect(qa(group, '[role="radio"]').map((r) => r.textContent)).toEqual(["On the 31st or the last day", "On the", "On the last day"]);
-				expect(qa(select(root, "Which one"), "option").map((o) => o.textContent)).toEqual(["1st", "2nd", "3rd", "4th", "last"]);
+				expect((await openChoice(choiceField(root, "Which one"))).map(text)).toEqual(["1st", "2nd", "3rd", "4th", "last"]);
 				expect(sumText(root)).toBe("Monthly · 31st");
 				expect((await chosenBy()).rule.monthly).toBeNull();
 
 				await click(radio(root, "nth"));
-				await typeInto(select(root, "Which one"), "-1", "change");
-				await typeInto(select(root, "Weekday"), "FR", "change");
+				await choose(choiceField(root, "Which one"), "last");
+				await choose(choiceField(root, "Weekday"), "Friday");
 				expect(sumText(root)).toBe("Monthly · last Fri");
 				expect((await chosenBy()).rule.monthly).toEqual({ kind: "nth", n: -1, weekday: "FR" });
 
@@ -553,10 +552,10 @@ describe("the repeat picker", () => {
 			});
 
 			it("changing the weekday or the position of the Nth form selects that form", async () => {
-				for (const [name, value] of [["Which one", "2"], ["Weekday", "MO"]] as const) {
+				for (const [name, label] of [["Which one", "2nd"], ["Weekday", "Monday"]] as const) {
 					const { root } = custom(monthly());
 					expect(chosen(root)).toEqual(["day"]);
-					await typeInto(select(root, name), value, "change");
+					await choose(choiceField(root, name), label);
 					expect(chosen(root), name).toEqual(["nth"]);
 				}
 			});

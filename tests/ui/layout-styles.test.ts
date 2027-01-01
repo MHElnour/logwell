@@ -14,7 +14,7 @@ const MIN_LIST = 440;
 /** The sections the UI tests read, with the selectors every rule of the section starts with. */
 const SECTIONS: [string, RegExp][] = [
 	["M3 calendar", /^\.checkpoint-view/],
-	["Release B windowed lists", /^\.checkpoint-view /],
+	["Release B windowed lists", /^\.(cp-root|checkpoint-view) /],
 	["M5 focus", /^(\.checkpoint-view |\.status-bar-item\.cp-focus-status)/],
 	["M6 habits", /^\.checkpoint-(view|habit-dialog)/],
 	["#4 dashboard block", /^(\.checkpoint-view ?|\.cm-embed-block )\.cp-block\b/],
@@ -310,7 +310,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: a line's popover is as wide as its line, and a long option ends in an ellipsis", () => {
-		const pop = cssBlock(".checkpoint-view .cp-pop.cp-line-pop {");
+		const pop = cssBlock(".cp-root .cp-pop.cp-line-pop {");
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
 		const label = cssBlock(".cp-root .cp-opt-label {");
@@ -334,14 +334,7 @@ describe("details pane", () => {
 		expect(cssBlock(".checkpoint-quick-add-modal .cp-field-date .cp-field-control {")).toMatch(/flex-wrap:\s*wrap/);
 	});
 
-	it("#247: All fields keeps Obsidian's dropdown arrow on List and hides the picker button of a disabled time", () => {
-		const shared = cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"], [type="number"], [type="text"]),');
-		expect(shared).not.toMatch(/(^|[\s;])padding:/);
-		const select = cssBlock(".checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown {");
-		expect(select).not.toMatch(/(^|[\s;])padding:/);
-		expect(select).not.toMatch(/padding-(right|inline-end):/);
-		// Hover and focus never wipe Obsidian's arrow background-image.
-		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields select.dropdown:focus,')).not.toMatch(/(^|[\s;])background:/);
+	it("#247: All fields keeps a date as wide as its value and hides the picker button of a disabled time", () => {
 		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input:is([type="date"], [type="time"]) {')).toMatch(/width:\s*auto/);
 		expect(cssBlock('.checkpoint-quick-add-modal .cp-quick-add-fields input[type="time"]:disabled::-webkit-calendar-picker-indicator {')).toMatch(/display:\s*none/);
 	});
