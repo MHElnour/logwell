@@ -4,13 +4,13 @@ import { CalendarSync, type CalendarSyncOptions, type CalendarSyncResult } from 
 import { eventName } from "../../src/domain/caldav/decision";
 import { newEvent, type ParsedEvent, readEvent, updatedEvent } from "../../src/domain/caldav/event";
 import type { Clock } from "../../src/domain/ports";
-import type { CalendarLink, ID, Task } from "../../src/domain/types";
+import { type CalendarLink, calendarLinkId, type ID, type Task } from "../../src/domain/types";
 import { edited, type EventEdit } from "../domain/caldav-fixtures";
 import { type FakeClock, sequentialIds } from "../helpers";
 import { day, makeTask, timed } from "../persistence/fixtures";
 import { type AppHarness, appHarness, reopen } from "./harness";
 
-// A real app store, a calendar server in memory and the calendar sync between them (#37).
+// A real app store, calendar servers in memory and the calendar syncs between them (#37).
 
 const CALENDAR_URL = "https://cloud.example.com/dav/calendars/sam/logwell/";
 export const CONNECTION = "c-1";
@@ -247,65 +247,74 @@ export interface CalendarHarness {
 	h: AppHarness;
 	server: FakeCalendar;
 	/** The sync of the open app. */
-	engine: CalendarSync;
+	readonly engine: CalendarSync;
+	/** All of them; `server` is the first. */
+	servers: FakeCalendar[];
 	/** What this device keeps, also after a restart. */
 	waiting: MemoryCalendarWaiting;
-	sync(options?: CalendarSyncOptions): Promise<CalendarSyncResult>;
+	/** With the n-th calendar, as in all that follows: 0 is the first. */
+	sync(options?: CalendarSyncOptions, n?: number): Promise<CalendarSyncResult>;
 	/** Obsidian is closed and opened again. `killed`: what was not saved is gone. */
 	restart(options?: { killed?: boolean }): Promise<void>;
 	/** The task with this id (throws when there is none). */
 	task(id: ID): Task;
-	link(id: ID): CalendarLink | undefined;
+	link(id: ID, n?: number): CalendarLink | undefined;
 	/** What the event of a task says, or null when it is not there (throws when it cannot be read). */
-	event(id: ID): ParsedEvent | null;
+	event(id: ID, n?: number): ParsedEvent | null;
 	/** The task and its event are there, say the same, and nothing is open between them. */
-	expectAgreed(id: ID): void;
+	expectAgreed(id: ID, n?: number): void;
 }
 
 /** `tasks` are in the database before the first sync. */
-export async function calendarHarness({ tasks = [], server = "radicale" }: { tasks?: readonly Task[]; server?: FakeCalendar["server"] } = {}): Promise<CalendarHarness> {
+export async function calendarHarness({ tasks = [], server = "radicale", calendars = 1 }: { tasks?: readonly Task[]; server?: FakeCalendar["server"]; calendars?: number } = {}): Promise<CalendarHarness> {
 	const h = await appHarness();
 	for (const task of tasks) h.addTask(task);
 	if (tasks.length > 0) await h.saveNow();
-	const waiting = new MemoryCalendarWaiting();
 	const ids = sequentialIds("c");
-	const fake = new FakeCalendar(h.clock, server);
-	const engine = ({ app }: AppHarness): CalendarSync => new CalendarSync({ store: app.store, tasks: app.tasks, settings: { zone: () => ZONE }, api: fake, connection: { id: CONNECTION, calendar: CALENDAR_URL }, waiting });
+	const connections = Array.from({ length: calendars }, (_, n) => ({ id: n === 0 ? CONNECTION : `c-${n + 1}`, calendar: n === 0 ? CALENDAR_URL : CALENDAR_URL.replace("logwell", `logwell-${n + 1}`) }));
+	const servers = connections.map(({ calendar }) => Object.assign(new FakeCalendar(h.clock, server), { url: calendar }));
+	const waitings = connections.map(() => new MemoryCalendarWaiting());
+	const enginesOf = ({ app }: AppHarness): CalendarSync[] =>
+		connections.map((connection, n) => new CalendarSync({ store: app.store, tasks: app.tasks, settings: { zone: () => ZONE }, api: servers[n]!, connection, waiting: waitings[n]! }));
+	let engines = enginesOf(h);
 	const c: CalendarHarness = {
 		h,
-		server: fake,
-		engine: engine(h),
-		waiting,
-		sync(options) {
+		server: servers[0]!,
+		get engine() {
+			return engines[0]!;
+		},
+		servers,
+		waiting: waitings[0]!,
+		sync(options, n = 0) {
 			h.clock.advance(60_000);
-			return c.engine.sync(options);
+			return engines[n]!.sync(options);
 		},
 		async restart(options = {}) {
-			c.engine.stop();
+			for (const engine of engines) engine.stop();
 			c.h = await reopen(c.h, new MemoryRenameQueue(), { ...options, ids });
-			c.engine = engine(c.h);
+			engines = enginesOf(c.h);
 		},
 		task(id) {
 			const task = c.h.app.store.state.tasks.get(id);
 			if (task === undefined) throw new Error(`no task ${id}`);
 			return task;
 		},
-		link: (id) => c.h.app.store.state.calendarLinks.get(id),
-		event(id) {
-			const event = fake.events.get(eventName(id));
+		link: (id, n = 0) => c.h.app.store.state.calendarLinks.get(calendarLinkId(connections[n]!.id, id)),
+		event(id, n = 0) {
+			const event = servers[n]!.events.get(eventName(id));
 			if (event === undefined) return null;
 			const read = readEvent(event.text, ZONE);
 			if (read.kind !== "event") throw new Error(`the event of ${id} cannot be read`);
 			return read;
 		},
-		expectAgreed(id) {
-			const link = c.link(id);
-			const event = fake.events.get(eventName(id));
+		expectAgreed(id, n = 0) {
+			const link = c.link(id, n);
+			const event = servers[n]!.events.get(eventName(id));
 			expect(event, `the event of ${id}`).toBeDefined();
 			expect(updatedEvent(event!.text, c.task(id), "2030-01-01T00:00:00.000Z", "chosen"), `the event of ${id}`).toBe(event!.text);
-			expect(link, `the link of ${id}`).toMatchObject({ calendar: CONNECTION, event: eventName(id) });
+			expect(link, `the link of ${id}`).toMatchObject({ calendar: connections[n]!.id, event: eventName(id) });
 			expect(link?.sent, `an open send of ${id}`).toBeUndefined();
-			if (fake.givesVersions) expect(link?.etag, `the version of ${id}`).toBe(event!.etag);
+			if (servers[n]!.givesVersions) expect(link?.etag, `the version of ${id}`).toBe(event!.etag);
 		},
 	};
 	return c;

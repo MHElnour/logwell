@@ -8,7 +8,7 @@ import type { DbFile } from "../../src/persistence/gateway";
 import { MemoryFileGateway, bindFile } from "./memoryGateway";
 import { type JournalOp, journalLine } from "../../src/persistence/journal";
 import { type Migration, planMigration, runMigrations } from "../../src/persistence/migrations";
-import { type DbData, HISTORY_LIMIT, createEmptyDb } from "../../src/persistence/schema";
+import { type DbData, HISTORY_LIMIT, createEmptyDb, recordId } from "../../src/persistence/schema";
 import { parseDbText, serializeDb } from "../../src/persistence/serializer";
 import { type LoadCalendar, type OccurrenceOverride, occurrenceRecordId, type OccurrenceRecord, OLD_FORMAT, type OldDbData, type OldTask } from "../../src/persistence/oldRepeats";
 import { fillDueDates, moveSeriesNotes } from "../../src/persistence/seriesNotes";
@@ -290,9 +290,9 @@ function deviceHarness(fs: MemoryFileGateway, dbPath: string, deviceId: string, 
 		},
 		setCalendarLinks(links, store = h.store) {
 			const { data } = store;
-			const calendarLinks = new Map(links.map((l) => [l.taskId, l]));
+			const calendarLinks = new Map(links.map((l) => [recordId("calendarLinks", l), l]));
 			const gone = [...data.calendarLinks.keys()].filter((id) => !calendarLinks.has(id));
-			store.commit({ ...data, calendarLinks }, [...links.map((l) => ({ c: "calendarLinks" as const, id: l.taskId, v: l })), ...gone.map((id) => ({ c: "calendarLinks" as const, id, v: null }))]);
+			store.commit({ ...data, calendarLinks }, [...[...calendarLinks].map(([id, v]) => ({ c: "calendarLinks" as const, id, v })), ...gone.map((id) => ({ c: "calendarLinks" as const, id, v: null }))]);
 		},
 		async saveNow(store = h.store) {
 			await store.flush();

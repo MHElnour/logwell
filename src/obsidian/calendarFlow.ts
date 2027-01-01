@@ -64,7 +64,7 @@ export async function connectFlow(deps: ConnectDeps, form: CalendarLoginForm): P
 		const calendar = await makeCalendar(deps, home);
 		if (calendar === null) return null;
 		deps.assertWritable();
-		return { id: deps.ids(), service: form.service, server: address.url, calendar: calendar.url, name: calendar.name, userName: form.userName };
+		return { id: deps.ids(), service: form.service, server: address.url, calendar: calendar.url, name: calendar.name, userName: form.userName, secretId: form.secretId };
 	} catch (err) {
 		if (!(err instanceof CalDavError)) throw err;
 		deps.notify(PROBLEM_TEXTS[err.kind]);

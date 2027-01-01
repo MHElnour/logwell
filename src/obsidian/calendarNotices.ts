@@ -14,9 +14,9 @@ import type { NoticeAction } from "./notices";
 /** More notices of one kind than this in one sync become one with their number. */
 const MOST_SINGLE = 3;
 
-/** "7 events are gone from the calendar" */
-export function goneText(count: number): string {
-	return `${plural(count, "event")} ${pluralWord(count, "is", "are")} gone from the calendar`;
+/** "7 events are gone from the calendar". `calendar`: which one, where that is not said around it. */
+export function goneText(count: number, calendar = "calendar"): string {
+	return `${plural(count, "event")} ${pluralWord(count, "is", "are")} gone from the ${calendar}`;
 }
 export const UNTIL_DECIDED = "Their tasks are unchanged until you decide.";
 
@@ -49,8 +49,6 @@ export function problemOf(kind: CalendarSyncFailure["kind"], name: string): Cale
 
 /** What a sync was started for. */
 export interface SyncStart {
-	/** What its calendar is called. */
-	calendar: string;
 	/** `store.undoMark()` right before it. */
 	mark: number;
 	choice: CalendarChoice["kind"] | undefined;
@@ -60,6 +58,8 @@ export interface SyncStart {
 
 export interface CalendarNoticePorts {
 	app: CheckpointApp;
+	/** The `calendarLabel` of the calendar. */
+	calendar: string;
 	notify: (message: string) => void;
 	offer(message: string, action: NoticeAction): void;
 	/** An Undo notice for the write under `label` after `mark`. */
@@ -70,7 +70,7 @@ export interface CalendarNoticePorts {
 
 type Lost = NonNullable<CalendarTaskNote["lost"]>;
 
-/** Tells the results of the syncs of one session. */
+/** Tells the results of the syncs of one calendar. */
 export class CalendarNotices {
 	/** Told once a session, for they are in the result of every sync: events left alone or refused. */
 	private readonly told = new Set<string>();
@@ -82,7 +82,7 @@ export class CalendarNotices {
 	/** Whether anything was said. The failures that ended the sync are the scheduler's to tell. */
 	tell(result: CalendarSyncResult, start: SyncStart): boolean {
 		const { mark, choice, firstSent } = start;
-		const { notify, notifyUndo } = this.ports;
+		const { calendar, notify, notifyUndo } = this.ports;
 		let count = 0;
 		const say = (message: string): void => {
 			count++;
@@ -95,7 +95,7 @@ export class CalendarNotices {
 		};
 		const withNote = (field: keyof CalendarTaskNote): ID[] => [...result.notes].filter(([, note]) => note[field] !== undefined).map(([taskId]) => taskId);
 
-		if (firstSent !== null && firstSent > 0) say(`Calendar: ${plural(firstSent, "task")} sent.`);
+		if (firstSent !== null && firstSent > 0) say(`${calendar}: ${plural(firstSent, "task")} sent.`);
 		for (const { taskIds, write } of result.changes) {
 			count++;
 			notifyUndo(this.changedText(taskIds, result, start), write.label, mark);
@@ -106,38 +106,38 @@ export class CalendarNotices {
 				count++;
 				this.tellLost(taskId, result.notes.get(taskId)!.lost!);
 			},
-			(n) => `Calendar: ${plural(n, "task")} changed in both places. Logwell's changes were kept.`,
+			(n) => `${calendar}: ${plural(n, "task")} changed in both places. Logwell's changes were kept.`,
 		);
 		const putBack = withNote("putBack");
-		const putBackText = (n: number): string => `Calendar: ${plural(n, "event")} put back.`;
+		const putBackText = (n: number): string => `${calendar}: ${plural(n, "event")} put back.`;
 		if (choice === "putBack" && putBack.length > 0) say(putBackText(putBack.length));
-		else each(putBack, (taskId) => say(`The event of ${this.title(taskId)} was no longer in the calendar and was put back, because the task changed in Logwell.`), putBackText);
+		else each(putBack, (taskId) => say(`The event of ${this.title(taskId)} was no longer in the ${calendar} and was put back, because the task changed in Logwell.`), putBackText);
 		each(
 			withNote("rewritten"),
-			(taskId) => say(`The event of ${this.title(taskId)} was over several days. It is back to the length of the task.`),
-			(n) => `Calendar: ${plural(n, "event")} over several days are back to the length of their tasks.`,
+			(taskId) => say(`The event of ${this.title(taskId)} in the ${calendar} was over several days. It is back to the length of the task.`),
+			(n) => `${calendar}: ${plural(n, "event")} over several days are back to the length of their tasks.`,
 		);
 		each(
 			withNote("textDeleted"),
-			(taskId) => say(`The text you wrote in the event of ${this.title(taskId)} was deleted with it.`),
-			(n) => `Calendar: the text you wrote in ${plural(n, "event")} was deleted with them.`,
+			(taskId) => say(`The text you wrote in the event of ${this.title(taskId)} in the ${calendar} was deleted with it.`),
+			(n) => `${calendar}: the text you wrote in ${plural(n, "event")} was deleted with them.`,
 		);
 		each(
 			this.newOf("left", withNote("left")),
-			(taskId) => say(`The event of ${this.title(taskId)} ${result.notes.get(taskId)?.left === "repeats" ? "repeats" : "cannot be read"}, so Logwell leaves it alone.`),
-			(n) => `Calendar: ${plural(n, "event")} repeat or cannot be read, so Logwell leaves them alone.`,
+			(taskId) => say(`The event of ${this.title(taskId)} in the ${calendar} ${result.notes.get(taskId)?.left === "repeats" ? "repeats" : "cannot be read"}, so Logwell leaves it alone.`),
+			(n) => `${calendar}: ${plural(n, "event")} repeat or cannot be read, so Logwell leaves them alone.`,
 		);
 		each(
 			this.newOf("failed", result.failures.flatMap(({ taskId }) => taskId ?? [])),
-			(taskId) => say(`The event of ${this.title(taskId)} could not be synced. Logwell tries again at every sync.`),
-			(n) => `Calendar: ${plural(n, "event")} could not be synced. Logwell tries again at every sync.`,
+			(taskId) => say(`The event of ${this.title(taskId)} in the ${calendar} could not be synced. Logwell tries again at every sync.`),
+			(n) => `${calendar}: ${plural(n, "event")} could not be synced. Logwell tries again at every sync.`,
 		);
 		if (!wasCutOff(result)) {
 			const isNew = result.waiting.some((taskId) => !this.waiting.has(taskId));
 			this.waiting = new Set(result.waiting);
 			if (isNew) {
 				count++;
-				this.ports.offer(`${goneText(result.waiting.length)}. ${UNTIL_DECIDED}`, { label: "Review…", run: () => this.ports.review() });
+				this.ports.offer(`${goneText(result.waiting.length, calendar)}. ${UNTIL_DECIDED}`, { label: "Review…", run: () => this.ports.review() });
 			}
 		}
 		return count > 0;
@@ -150,25 +150,27 @@ export class CalendarNotices {
 		return fresh;
 	}
 
-	private changedText(taskIds: readonly ID[], { notes }: CalendarSyncResult, { calendar, choice }: SyncStart): string {
+	private changedText(taskIds: readonly ID[], { notes }: CalendarSyncResult, { choice }: SyncStart): string {
+		const { calendar } = this.ports;
 		const isCleared = taskIds.every((taskId) => notes.get(taskId)?.cleared === true);
 		if (isCleared && choice === "clear") return `Scheduled date cleared on ${plural(taskIds.length, "task")}.`;
-		if (taskIds.length > 1) return `Calendar: ${plural(taskIds.length, "task")} changed.`;
+		if (taskIds.length > 1) return `${calendar}: ${plural(taskIds.length, "task")} changed.`;
 		const title = this.title(taskIds[0]!);
-		return isCleared ? `${title} is no longer in the ${calendar} calendar. Its scheduled date was cleared.` : `${title} was changed in the calendar.`;
+		return isCleared ? `${title} is no longer in the ${calendar}. Its scheduled date was cleared.` : `${title} was changed in the ${calendar}.`;
 	}
 
 	private tellLost(taskId: ID, lost: Lost): void {
+		const { calendar } = this.ports;
 		const title = this.title(taskId);
 		const theirs = this.valuesText(lost);
 		const task = this.ports.app.store.state.tasks.get(taskId);
 		if (task === undefined) {
-			this.ports.notify(`${title} changed in the calendar, but it was deleted in Logwell. The calendar had ${theirs}.`);
+			this.ports.notify(`${title} changed in the ${calendar}, but it was deleted in Logwell. The calendar had ${theirs}.`);
 			return;
 		}
 		const ours = Object.fromEntries(Object.keys(lost).map((field) => [field, task[field as keyof Lost]])) as Lost;
 		const kept = "scheduled" in lost && task.scheduled === null ? "Kept it without a scheduled date" : `Kept Logwell's ${this.valuesText(ours)}`;
-		this.ports.offer(`${title} changed in both places. ${kept}; the calendar had ${theirs}.`, { label: "Use the calendar's", run: () => this.useCalendars(taskId, lost) });
+		this.ports.offer(`${title} changed in both places. ${kept}; the ${calendar} had ${theirs}.`, { label: "Use the calendar's", run: () => this.useCalendars(taskId, lost) });
 	}
 
 	/** An edit like one by hand. The next sync sends it. */

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarConnection } from "../../src/app/calendarConnection";
 import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarSyncFailure, type CalendarSyncOptions, type CalendarSyncResult } from "../../src/app/CalendarSync";
+import { CommandQueue } from "../../src/app/events";
 import type { SyncStart } from "../../src/obsidian/calendarNotices";
 import type { CalendarSwitch } from "../../src/obsidian/calendarPorts";
 import { CalendarScheduler } from "../../src/obsidian/calendarScheduler";
@@ -13,7 +14,7 @@ import { day, makeCalendarLink, makeTask } from "../persistence/fixtures";
 
 const NOW = "2026-10-01T09:59:00.000Z";
 const MIN = 60_000;
-const CONNECTION: CalendarConnection = { id: "c-1", service: "other", server: "https://calendar.example.com/", calendar: "https://calendar.example.com/sam/1b2c/", name: "Logwell", userName: "sam" };
+const CONNECTION: CalendarConnection = { id: "c-1", service: "other", server: "https://calendar.example.com/", calendar: "https://calendar.example.com/sam/1b2c/", name: "Logwell", userName: "sam", secretId: "" };
 const DAY = day("2026-10-02");
 
 const result = (patch: Partial<CalendarSyncResult> = {}): CalendarSyncResult => ({ failures: [], sent: 0, changes: [], notes: new Map(), waiting: [], ...patch });
@@ -47,12 +48,14 @@ async function setup(state: CalendarSwitch = "on") {
 	const notices: string[] = [];
 	const errors: unknown[] = [];
 	const starts: SyncStart[] = [];
-	const device = { state, get: () => device.state, set: (next: CalendarSwitch) => void (device.state = next) };
+	const device = { state, get: () => device.state, set: (_id: string, next: CalendarSwitch) => void (device.state = next) };
 	const tell = vi.fn((_result: CalendarSyncResult, start: SyncStart) => (starts.push(start), false));
+	const queue = new CommandQueue();
 	const scheduler = new CalendarScheduler({
 		store: h.app.store,
 		connection: CONNECTION,
 		device,
+		queue,
 		engine: () => new StubEngine(runs),
 		tell,
 		pullMinutes: () => 5,
@@ -65,13 +68,14 @@ async function setup(state: CalendarSwitch = "on") {
 	scheduler.start();
 	/** Ends the latest sync. */
 	const end = async (outcome: CalendarSyncResult | Error = result()) => {
+		await advance(0);
 		const run = runs.at(-1)!;
 		if (outcome instanceof Error) run.reject(outcome);
 		else run.resolve(outcome);
 		await advance(0);
 	};
 	await advance(0);
-	return { h, scheduler, runs, notices, errors, starts, device, tell, end };
+	return { h, scheduler, queue, runs, notices, errors, starts, device, tell, end };
 }
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
@@ -87,6 +91,20 @@ afterEach(() => vi.useRealTimers());
 
 describe("which edits are pushed", () => {
 	type Setup = Awaited<ReturnType<typeof quiet>>;
+	const pulled = ({ h }: Setup, label: string) => h.app.store.run(label, (tx) => tx.put("tasks", { ...tx.base.tasks.get("dated")!, title: "x" }));
+	const inOwnSync = async (s: Setup, label: string) => {
+		void s.scheduler.syncNow();
+		await advance(0);
+		await pulled(s, label);
+		await s.end();
+	};
+	/** A sync is asked for while that of another calendar runs. Returns what ends that one. */
+	const waitForOther = (s: Setup): (() => void) => {
+		let release = (): void => undefined;
+		void s.queue.run(() => new Promise<void>((resolve) => (release = resolve)));
+		void s.scheduler.syncNow();
+		return () => release();
+	};
 	it.each<[string, (s: Setup) => Promise<unknown>, number]>([
 		["the title of a task with a scheduled date", (s) => s.h.app.tasks.update("dated", { title: "x" }), 1],
 		["a task that gets a scheduled date", (s) => s.h.app.tasks.update("plain", { scheduled: DAY }), 1],
@@ -94,13 +112,38 @@ describe("which edits are pushed", () => {
 		["a task that is deleted", (s) => s.h.app.tasks.delete("dated"), 1],
 		["a task without a scheduled date", (s) => s.h.app.tasks.update("plain", { title: "x" }), 0],
 		["a repeating task", (s) => s.h.app.tasks.update("daily", { title: "x" }), 0],
-		["what the sync itself changed", (s) => s.h.app.store.run(CALENDAR_SYNC_LABEL, (tx) => tx.put("tasks", { ...tx.base.tasks.get("dated")!, title: "x" })), 0],
-		["what it changed late", (s) => s.h.app.store.run(CALENDAR_LATE_LABEL, (tx) => tx.put("tasks", { ...tx.base.tasks.get("dated")!, title: "x" })), 0],
+		["what the sync itself changed", (s) => inOwnSync(s, CALENDAR_SYNC_LABEL), 0],
+		["what it changed late", (s) => inOwnSync(s, CALENDAR_LATE_LABEL), 0],
+		["what the sync of another calendar changed", (s) => pulled(s, CALENDAR_SYNC_LABEL), 1],
+		["what that one changed late", (s) => pulled(s, CALENDAR_LATE_LABEL), 1],
+		[
+			"what that one changed while this one waits for its turn, and sends it then",
+			async (s) => {
+				const release = waitForOther(s);
+				await pulled(s, CALENDAR_SYNC_LABEL);
+				release();
+				await s.end();
+			},
+			0,
+		],
 	])("%s", async (_name, edit, pushes) => {
 		const s = await quiet();
 		await edit(s);
+		const before = s.runs.length;
 		await advance(PUSH_DELAY_MS);
-		expect(s.runs.length - 1).toBe(pushes);
+		expect(s.runs.length - before).toBe(pushes);
+	});
+
+	it("a sync waits for that of another calendar, and its Undo leaves out what that one changed", async () => {
+		const s = await quiet();
+		const release = waitForOther(s);
+		await pulled(s, CALENDAR_SYNC_LABEL);
+		expect([s.runs.length, s.scheduler.busy]).toEqual([1, true]);
+		release();
+		await advance(0);
+		expect(s.runs).toHaveLength(2);
+		await s.end();
+		expect(s.starts.at(-1)?.mark).toBe(s.h.app.store.undoMark());
 	});
 });
 
@@ -224,11 +267,11 @@ describe("events that are gone", () => {
 
 describe("what a sync ends with", () => {
 	it.each<[CalendarSyncFailure["kind"], string]>([
-		["unauthorized", "Calendar: the server refused the user name or password."],
-		["network", "Calendar: the server could not be reached."],
-		["calendar-gone", 'Calendar: the "Logwell" calendar no longer exists on the server.'],
-		["not-saved", "Calendar: the database could not be saved."],
-		["bad-response", "Calendar: the server gave an answer that Logwell cannot use."],
+		["unauthorized", "CalDAV calendar: the server refused the user name or password."],
+		["network", "CalDAV calendar: the server could not be reached."],
+		["calendar-gone", 'CalDAV calendar: the "Logwell" calendar no longer exists on the server.'],
+		["not-saved", "CalDAV calendar: the database could not be saved."],
+		["bad-response", "CalDAV calendar: the server gave an answer that Logwell cannot use."],
 	])("%s is told once while it stays the same, again after a sync that went well", async (kind, text) => {
 		const s = await setup();
 		await s.end(failed(kind));
@@ -267,7 +310,7 @@ describe("what a sync ends with", () => {
 		const s = await quiet();
 		void s.scheduler.syncNow();
 		await s.end();
-		expect(s.notices).toEqual(["Calendar: synced."]);
+		expect(s.notices).toEqual(["CalDAV calendar: synced."]);
 		s.tell.mockReturnValueOnce(true);
 		void s.scheduler.syncNow();
 		await s.end();

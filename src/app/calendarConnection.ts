@@ -1,7 +1,12 @@
 import { serverAddress } from "../domain/caldav/address";
 import { type ID, isRecord } from "../domain/types";
 
-// Which calendar the tasks sync with, as the settings keep it, and the services the settings offer.
+// Which calendars the tasks sync with, as the settings keep them, and the services the settings offer.
+
+/** A secret id as Obsidian allows it: lowercase letters, digits and single dashes. "" means none chosen. */
+export function isSecretId(id: unknown): id is string {
+	return typeof id === "string" && /^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/u.test(id);
+}
 
 /** How to get an app password from a service, step by step. */
 export interface PasswordGuide {
@@ -11,6 +16,8 @@ export interface PasswordGuide {
 
 interface CalendarService {
 	name: string;
+	/** What a sentence calls it, where `name` does not read well there. */
+	shortName?: string;
 	/** The address of its server; null when the user types one. */
 	address: string | null;
 	/** An example for the address field. */
@@ -62,11 +69,18 @@ export const CALENDAR_SERVICES: Readonly<Record<string, CalendarService>> = {
 	},
 	other: {
 		name: "Other (CalDAV)",
+		shortName: "CalDAV",
 		example: "https://calendar.example.com",
 		...OWN_SERVER,
 		passwordText: "If your service offers app passwords, create one for Logwell.",
 	},
 };
+
+/** How a notice or a dialog tells one connected calendar from another: by its service, as all can have one name. */
+export function calendarLabel(service: string): string {
+	const { name, shortName = name } = CALENDAR_SERVICES[service]!;
+	return `${shortName} calendar`;
+}
 
 /** The calendar Logwell makes on the server. */
 export const CALENDAR_NAME = "Logwell";
@@ -83,15 +97,17 @@ export interface CalendarConnection {
 	/** What the calendar is called on the server. */
 	name: string;
 	userName: string;
+	/** The id of the secret that holds the password; "" = none. */
+	secretId: string;
 }
 
-/** The stored connection; null when there is none or it is damaged. */
+/** A stored connection; null when it is none or damaged. Its secret is none when the id cannot be one. */
 export function readConnection(raw: unknown): CalendarConnection | null {
 	if (!isRecord(raw)) return null;
 	const { id, service, server, calendar, name, userName } = raw;
 	const texts = [id, service, server, calendar, name, userName];
 	if (!texts.every((text): text is string => typeof text === "string" && text !== "")) return null;
-	const connection = { id, service, server, calendar, name, userName } as CalendarConnection;
+	const connection = { id, service, server, calendar, name, userName, secretId: isSecretId(raw.secretId) ? raw.secretId : "" } as CalendarConnection;
 	const isUsable = Object.keys(CALENDAR_SERVICES).includes(connection.service) && [connection.server, connection.calendar].every((address) => serverAddress(address)?.url === address);
 	return isUsable ? connection : null;
 }

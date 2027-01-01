@@ -1,7 +1,7 @@
-import type { CalendarConnection } from "../app/calendarConnection";
+import { type CalendarConnection, calendarLabel } from "../app/calendarConnection";
 import { sentSoFar } from "../app/calendarSetup";
 import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarChoice, type CalendarSync, type CalendarSyncFailure, type CalendarSyncResult, wasCutOff } from "../app/CalendarSync";
-import { EventBus } from "../app/events";
+import { type CommandQueue, EventBus } from "../app/events";
 import type { AppEvents } from "../app/store";
 import { syncsToCalendar } from "../domain/caldav/event";
 import { clamp } from "../domain/text";
@@ -16,6 +16,8 @@ import { SyncScheduler, type SyncSchedulerDeps, type SyncStatus } from "./syncSc
 export interface CalendarSchedulerDeps extends SyncSchedulerDeps<CalendarSyncResult> {
 	connection: CalendarConnection;
 	device: Pick<LocalStorageCalendarDevice, "get" | "set">;
+	/** Shared by the calendars of the database, which sync one after another. */
+	queue: CommandQueue;
 	/** A new engine for the connection. One that was stopped sends nothing more. */
 	engine(): Pick<CalendarSync, "sync" | "stop">;
 	/** Tells what a sync did, but for the failures that ended it. Whether anything was said. */
@@ -32,7 +34,6 @@ const OWN_LABELS: ReadonlySet<string> = new Set([CALENDAR_SYNC_LABEL, CALENDAR_L
 
 export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 	readonly events = new EventBus<{ status: SyncStatus }>();
-	protected readonly syncedText = "Calendar: synced.";
 	/** The first sync while it sends; null at any other time. */
 	sending: CalendarProgress | null = null;
 	/** The tasks whose events are gone and that wait for a choice, from the latest sync. */
@@ -56,9 +57,17 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		return this.deps.connection;
 	}
 
+	private get label(): string {
+		return calendarLabel(this.connection.service);
+	}
+
+	protected get syncedText(): string {
+		return `${this.label}: synced.`;
+	}
+
 	/** Turns the sync on for this device and starts one. `isFirst`: its progress is shown. */
 	async turnOn(isFirst: boolean): Promise<void> {
-		this.deps.device.set("on");
+		this.deps.device.set(this.connection.id, "on");
 		this.isFirst = isFirst;
 		this.refresh();
 		await this.syncNow();
@@ -66,7 +75,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 
 	/** Turns it off, or stops the first sync until it is continued. The request that is out is finished. */
 	halt(state: "off" | "paused"): void {
-		this.deps.device.set(state);
+		this.deps.device.set(this.connection.id, state);
 		this.stopEngine();
 		this.refresh();
 	}
@@ -89,12 +98,17 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 	}
 
 	protected isSetUp(): boolean {
-		return this.deps.device.get() === "on";
+		return this.deps.device.get(this.connection.id) === "on";
 	}
 
-	protected async runSync(): Promise<CalendarSyncResult> {
+	protected runSync(): Promise<CalendarSyncResult> {
+		// One that is stopped while it waits for its turn ends there: its engine sends nothing more.
 		const engine = (this.engine ??= this.deps.engine());
 		const { choice } = this;
+		return this.deps.queue.run(() => this.syncWith(engine, choice));
+	}
+
+	private async syncWith(engine: Pick<CalendarSync, "sync" | "stop">, choice: CalendarChoice | undefined): Promise<CalendarSyncResult> {
 		this.syncStart = { mark: this.deps.store.undoMark(), choice: choice?.kind };
 		try {
 			const result = await engine.sync({ choice, onProgress: (done, total) => this.progressed(done, total) });
@@ -118,15 +132,18 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		this.events.emit("status", this.status());
 	}
 
-	/** Whether a change touched a task that has an event, or had one until then. A reload or replacement may have. */
+	/**
+	 * Whether a change touched a task that has an event, or had one until then. A reload or replacement may have. What the
+	 * sync of another calendar wrote is an edit like any other, unless this one waits for its turn and sends it then.
+	 */
 	protected matters({ label, changes }: AppEvents["changed"]): boolean {
-		if (OWN_LABELS.has(label)) return false;
+		if (this.busy && OWN_LABELS.has(label)) return false;
 		if (changes === undefined) return true;
 		return changes.some(({ c, before, after }) => c === "tasks" && [before, after].some((task) => task !== undefined && syncsToCalendar(task as Task)));
 	}
 
 	protected failureText({ kind }: CalendarSyncFailure): string {
-		return `Calendar: ${problemOf(kind, this.connection.name).reason}.`;
+		return `${this.label}: ${problemOf(kind, this.connection.name).reason}.`;
 	}
 
 	/** Without the failures of single events, which end no sync and are told by `tell`, and without the user's own stop. */
@@ -148,7 +165,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		const isFirstDone = isDone && this.isFirst;
 		if (isFirstDone) this.isFirst = false;
 		const firstSent = isFirstDone ? sentSoFar(this.deps.store.state, this.connection.id).sent : null;
-		const isTold = this.deps.tell(result, { ...this.syncStart, calendar: this.connection.name, firstSent });
+		const isTold = this.deps.tell(result, { ...this.syncStart, firstSent });
 		// After a stop by the user, and when something was said already, "synced" says nothing more.
 		super.report(whole, manual && !this.wasHalted && !(isDone && isTold));
 	}

@@ -29,7 +29,7 @@ const GONE: EventState = { state: "gone" };
 const UNLISTED: EventState = { state: "unlisted" };
 
 const decideFor = (task: Task | null, link: CalendarLink | null, event: EventState, more: Partial<CalendarDecision> = {}): CalendarAction =>
-	decide({ taskId: "t1", task, link, event, connection: "c-1", zone: BERLIN, now: LATER, ...more });
+	decide({ taskId: "t1", task, link, event, zone: BERLIN, now: LATER, ...more });
 const task = (patch: Partial<Task> = {}): Task => ({ ...AGREED, ...patch });
 const synced = (action: CalendarAction): Extract<CalendarAction, { kind: "sync" }> => {
 	if (action.kind !== "sync") throw new Error(`expected a sync, got ${JSON.stringify(action)}`);
@@ -158,15 +158,6 @@ describe("a task with a link", () => {
 	])("an event that repeats now or cannot be read changes neither side: %s", (_name, t) => {
 		expect(decideFor(t, linkOf(), there(repeating))).toEqual({ kind: "leave", reason: "repeats" });
 		expect(decideFor(t, linkOf(), there(unreadable))).toEqual({ kind: "leave", reason: "unreadable" });
-	});
-
-	it.each<[string, Task | null, EventState]>([
-		["an open task, its event gone", task(), GONE],
-		["an open task, its event changed", task(), there(textOf(AGREED))],
-		["a task without a date", task(NO_DATE), there(null, "v1")],
-		["a task in the Trash", null, there(null, "v1")],
-	])("of another connection is never touched: %s", (_name, t, event) => {
-		expect(decideFor(t, linkOf(AGREED, { calendar: "c-0" }), event)).toEqual({ kind: "skip" });
 	});
 
 	it("an event that comes back says what the task says, and the user is told", () => {
@@ -952,7 +943,6 @@ describe("many events gone at once", () => {
 	const undated = decided(task(NO_DATE), linkOf(), there(textOf(AGREED), "v1"));
 	const unlinked = decided(task(), null, UNLISTED);
 	const unlinkedCrossedOut = decided(task(), null, there(cancelled));
-	const foreign = decided(task(), linkOf(AGREED, { calendar: "c-0" }), GONE);
 	const onItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: sentOf(AGREED) }), GONE);
 	const reopened = decided(task(), linkOf(task(DONE)), there(cancelledOf(textOf(task(DONE))), "v1"));
 	const crossedOutOnItsWay = decided(task(), linkOf(AGREED, { etag: null, base: {}, sent: sentOf(AGREED) }), there(cancelled));
@@ -973,7 +963,6 @@ describe("many events gone at once", () => {
 		["all, beside tasks that get their first event", [...times(2, deleted), ...times(3, unlinked)], 2],
 		["all, beside events on their way after a send that failed", [...times(2, deleted), onItsWay, crossedOutOnItsWay], 2],
 		["events on their way after a send that failed", [...times(9, onItsWay), ...times(9, crossedOutOnItsWay), kept], 0],
-		["all, beside a link of another connection", [...times(2, deleted), ...times(3, foreign)], 2],
 		["all, beside tasks without a date", [...times(2, deleted), ...times(3, undated)], 2],
 		["cancelled ones of finished tasks opened again", [...times(9, reopened), kept], 0],
 		["cancelled ones that had no link", [...times(9, unlinkedCrossedOut), kept], 0],

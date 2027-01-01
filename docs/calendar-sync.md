@@ -8,7 +8,7 @@ Sync stays off until you connect a calendar. See [Connections and privacy](#conn
 
 ## What syncs
 
-A task gets an event when it has a scheduled date and does not repeat. Logwell keeps these events in a calendar of its own, named **Logwell**.
+A task gets an event when it has a scheduled date and does not repeat. Logwell keeps these events in a calendar of its own, named **Logwell**. You can [connect more than one calendar](#connect-more-than-one-calendar).
 
 | Part of the task | In the calendar | Can you change it there? |
 | --- | --- | --- |
@@ -75,15 +75,27 @@ An orange triangle beside the password means that Obsidian found no password man
 
 Before the first sync, Logwell takes a backup, listed as **Before first sync** under **Backups** on the Data page. Then it sends your open tasks that have a scheduled date and do not repeat.
 
-The settings show **Sending your tasks** with the number sent, and you can keep working. A notice such as "Calendar: 12 tasks sent." tells you when it is done.
+The settings show **Sending your tasks** with the number sent, and you can keep working. A notice such as "iCloud calendar: 12 tasks sent." tells you when it is done.
 
 To pause it, choose **Stop**. Nothing syncs until you choose **Continue**, which sends the rest. Nothing is sent twice.
 
+### Connect more than one calendar
+
+You can sync with several calendars, for example one in iCloud and one on a Nextcloud server. Choose **Add calendar…** in the settings, then connect it as you did the first one.
+
+Every connected calendar gets all your scheduled tasks. When you change an event in one of them, the task follows, and then the other calendars.
+
+If you change the same thing in two calendars, such as the time of one event, the one synced first counts. A notice tells you, as when you [change a task on both sides](#change-a-task-on-both-sides).
+
+- Each calendar has its own switch, status and **Disconnect…**.
+- The command **Sync with the calendar now** syncs every one that is on.
+- A calendar app that shows two of these calendars shows each task twice.
+
 ### Sync from another computer
 
-1. On the old computer, turn off **Sync with the calendar on this device**.
+1. On the old computer, turn off **Sync with the calendar on this device** for each calendar.
 2. Wait until your database and Logwell's settings have reached the new computer.
-3. On the new computer, turn on **Sync with the calendar on this device**.
+3. On the new computer, turn on **Sync with the calendar on this device** for each calendar.
 4. If the settings say that no password is chosen on this device, choose **Change password…**.
 
 If the new computer still shows the fields to connect, Logwell's settings have not reached it. Connecting there makes a second calendar.
@@ -94,7 +106,7 @@ Logwell syncs on its own while Obsidian is open on the computer:
 
 - When Obsidian opens.
 - A few seconds after you edit a task that has a scheduled date, or had one.
-- Every 5 minutes, to pick up changes made in the calendar. **Check the calendar every** sets this, from 5 to 60 minutes.
+- Every 5 minutes, to pick up changes made in the calendar. **Check the calendars every** sets this, from 5 to 60 minutes.
 
 To sync at once, choose **Sync now** in the settings, or run the command **Sync with the calendar now**.
 
@@ -158,16 +170,16 @@ After you restore a backup, your restored tasks win. The next sync changes the e
 
 If you put an older database file back yourself, with Git or your sync tool's version history, Logwell does not see a restore. Your tasks can then take what the calendar says, with **Undo** on the notice.
 
-## Disconnect the calendar
+## Disconnect a calendar
 
-Choose **Disconnect…** next to the calendar in the settings. Syncing stops. Your tasks stay as they are, and the calendar and its events stay on the server.
+Choose **Disconnect…** next to the calendar in the settings. Syncing with it stops. Your tasks stay as they are, and the calendar and its events stay on the server. Other calendars stay connected.
 
 When you connect again, Logwell makes a new calendar and sends your open scheduled tasks to it. Delete the old calendar in your calendar app, or you see those tasks twice. If your server makes you choose a calendar, you can choose the old one, and Logwell finds its events again.
 
 ## Connections and privacy
 
 - **When:** While you connect, when Obsidian opens, a few seconds after you edit a task with a scheduled date, at the interval you set, and when you choose **Sync now**. A device with the switch off does not sync.
-- **To where:** Your calendar server: `caldav.icloud.com` for iCloud, or the address you enter. When the server sends Logwell on to another address, Logwell goes there too, with your password.
+- **To where:** The server of each connected calendar: `caldav.icloud.com` for iCloud, or the address you enter. When the server sends Logwell on to another address, Logwell goes there too, with your password.
 - **Over what:** HTTPS. An `http://` address works only for this computer or your home network, and Logwell asks first. Your password and tasks are then sent without encryption.
 - **What is sent:** Your user name and password with each request. For tasks that sync: the title, the ✓, the scheduled date or time with its time zone, the duration, the deadline, free or busy, an id for the task and the time of sending.
 - **What is not sent:** Lists, sections, tags, priority, **Urgent**, **Important**, linked notes, habits, focus records and tasks that never had an event.
@@ -191,23 +203,26 @@ Nothing retries in a loop. The next try is your next edit or the next check of t
 | "The server could not be reached…" | Check the address and your connection. |
 | "The server asks to wait…" or "The server has a problem…" | Try again later. |
 | "The server refused access to your calendars." or "The server refused to make the calendar." | Check that your account may use and make calendars. |
+| "This calendar is already connected." | Connect a different calendar. |
 | "Logwell cannot make a calendar on this server and found none that it can use…" | Make an empty calendar in your calendar app, then connect again. |
 
 ### While it syncs
 
+A notice names the calendar it is about, such as "iCloud calendar" or "Nextcloud calendar". For another server it says "CalDAV calendar". The table leaves the name out.
+
 | Notice | What to do |
 | --- | --- |
-| "Calendar: no password is chosen on this device." | Choose **Open settings**, then **Change password…**. |
-| "Calendar: the server refused the user name or password." | Create a new app password if the old one no longer works. Then choose **Change password…** in the settings. |
-| "Calendar: the server could not be reached." | Check your connection. Your changes are kept. |
-| "Calendar: the server asks to wait." or "Calendar: the server has a problem." | Wait. Your changes are kept. |
-| "Calendar: the server refused access to the calendar." | Check on the server that your account may still change the calendar. |
-| "Calendar: the server gave an answer that Logwell cannot use." | Wait. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
-| "Calendar: the "Logwell" calendar no longer exists on the server." | Your tasks and dates are unchanged. In the settings, choose **Create it again…** to make a new calendar and send your tasks. |
-| "Calendar: the database cannot be written now." or "Calendar: the database could not be saved." | See [Troubleshooting](troubleshooting.md). |
-| "Calendar sync stopped: the calendar is no longer connected…" | It was disconnected on another device. Connect it again if you want to sync. |
-| "The event of "…" repeats, so Logwell leaves it alone." | Remove the repeat in your calendar app. |
-| "The event of "…" cannot be read, so Logwell leaves it alone." | Delete the event in your calendar app. If the task's scheduled date is cleared, choose **Undo** to get it back with a new event. |
-| "The event of "…" could not be synced…" | Logwell tries again at every sync. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
+| "… calendar: no password is chosen on this device." | Choose **Open settings**, then **Change password…**. |
+| "… calendar: the server refused the user name or password." | Create a new app password if the old one no longer works. Then choose **Change password…** in the settings. |
+| "… calendar: the server could not be reached." | Check your connection. Your changes are kept. |
+| "… calendar: the server asks to wait." or "… calendar: the server has a problem." | Wait. Your changes are kept. |
+| "… calendar: the server refused access to the calendar." | Check on the server that your account may still change the calendar. |
+| "… calendar: the server gave an answer that Logwell cannot use." | Wait. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
+| "… calendar: the "Logwell" calendar no longer exists on the server." | Your tasks and dates are unchanged. In the settings, choose **Create it again…** to make a new calendar and send your tasks. |
+| "… calendar: the database cannot be written now." or "… calendar: the database could not be saved." | See [Troubleshooting](troubleshooting.md). |
+| "Calendar sync stopped: the calendar is no longer connected…" | It was disconnected or replaced on another device. Look in the settings first, and connect only if it is not there. |
+| "The event of "…" in the … calendar repeats, so Logwell leaves it alone." | Remove the repeat in your calendar app. |
+| "The event of "…" in the … calendar cannot be read, so Logwell leaves it alone." | Delete the event in your calendar app. If the task's scheduled date is cleared, choose **Undo** to get it back with a new event. |
+| "The event of "…" in the … calendar could not be synced…" | Logwell tries again at every sync. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
 
 See also [Settings and commands](settings-and-commands.md#calendar-sync-beta) for every setting.

@@ -208,12 +208,13 @@ export function syncLinkId(kind: SyncLinkKind, logwellId: ID): string {
 }
 
 /**
- * The calendar event of a task. Keyed by `taskId`, so a task has one at most. A link whose task is gone (its Trash was
- * emptied) stays: it names the event the next sync deletes. No address, user name or password is ever stored here.
+ * The event of a task in one calendar. Keyed `calendar:taskId` (`calendarLinkId`), derived and not stored, so a task has
+ * one at most in each connected calendar. A link whose task is gone (its Trash was emptied) stays: it names the event the
+ * next sync deletes. No address, user name or password is ever stored here.
  */
 export interface CalendarLink {
 	taskId: ID;
-	/** A random id of the connection the link was made with; the settings hold the same id. A link of another connection says nothing about the calendar connected now. */
+	/** A random id of the connection the link was made with; the settings hold the same id. It says nothing about the calendar of another connection. */
 	calendar: string;
 	/** The event's file name in the calendar. */
 	event: string;
@@ -232,6 +233,10 @@ export interface CalendarLink {
 	sent?: Record<string, string>;
 	/** Set on every write, but forgetting `etag`, `base` and `sent` after a replacement of all records leaves it; lets a backup import merge newer-wins. */
 	modifiedAt: Instant;
+}
+
+export function calendarLinkId(calendar: ID, taskId: ID): string {
+	return `${calendar}:${taskId}`;
 }
 
 /** A stored record the plugin round-trips without interpreting its fields (saved filters). */

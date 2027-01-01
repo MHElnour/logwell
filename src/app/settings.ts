@@ -2,7 +2,7 @@ import { isClockTime } from "../domain/habits";
 import { deviceZone } from "../domain/ports";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { isValidZone } from "../domain/time";
-import { type CalendarConnection, readConnection } from "./calendarConnection";
+import { type CalendarConnection, isSecretId, readConnection } from "./calendarConnection";
 import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
@@ -61,11 +61,9 @@ export interface CheckpointSettings {
 	 * secret field stores a name, never the token; "" = no secret chosen. The token itself is never in `data.json`.
 	 */
 	tickTickSecretId: string;
-	/** The calendar the tasks sync with; null while none is connected. */
-	calendarConnection: CalendarConnection | null;
-	/** The id of the secret that holds the password of the calendar, as `tickTickSecretId`; "" = none. */
-	calendarSecretId: string;
-	/** Minutes between two syncs with the calendar, 5 to 60. */
+	/** The calendars the tasks sync with. */
+	calendars: readonly CalendarConnection[];
+	/** Minutes between two syncs with each calendar, 5 to 60. */
 	calendarSyncMinutes: number;
 }
 
@@ -99,13 +97,9 @@ export const DEFAULT_SETTINGS: CheckpointSettings = {
 	tickTickPullMinutes: 5,
 	tickTickNotes: false,
 	tickTickSecretId: TICKTICK_DEFAULT_SECRET_ID,
-	calendarConnection: null,
-	calendarSecretId: "",
+	calendars: [],
 	calendarSyncMinutes: 5,
 };
-
-/** A secret id as Obsidian allows it: lowercase letters, digits and single dashes. "" means none chosen. */
-const SECRET_ID_RE = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/u;
 
 export const TRASH_RETENTION_DAYS = 30;
 
@@ -139,11 +133,10 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 		if (isFiniteNumber(minutes)) s[key] = clamp(Math.round(minutes), SYNC_MINUTES_RANGE.min, SYNC_MINUTES_RANGE.max);
 	}
 	if (typeof r.tickTickNotes === "boolean") s.tickTickNotes = r.tickTickNotes;
-	for (const key of ["tickTickSecretId", "calendarSecretId"] as const) {
-		const id = r[key];
-		if (typeof id === "string" && SECRET_ID_RE.test(id)) s[key] = id;
-	}
-	s.calendarConnection = readConnection(r.calendarConnection);
+	if (isSecretId(r.tickTickSecretId)) s.tickTickSecretId = r.tickTickSecretId;
+	// Up to 0.8.0 there was one calendar, with its secret beside it.
+	const calendars: unknown[] = Array.isArray(r.calendars) ? r.calendars : [{ ...(r.calendarConnection as object | null), secretId: r.calendarSecretId }];
+	s.calendars = calendars.flatMap((stored) => readConnection(stored) ?? []);
 	return s;
 }
 

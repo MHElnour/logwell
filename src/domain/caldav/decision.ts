@@ -44,8 +44,6 @@ export type LinkToStore = Pick<CalendarLink, "etag" | "base" | "sent">;
 
 export type CalendarAction =
 	| { kind: "nothing" }
-	/** The link belongs to another connection: neither side nor the link is touched. */
-	| { kind: "skip" }
 	/** Ask the server for the event, then decide again. */
 	| { kind: "read" }
 	/** The event repeats or cannot be read: change neither side, keep the link and say so once. */
@@ -87,8 +85,6 @@ export interface CalendarDecision {
 	/** Its link. An empty `base` says that the values both sides agreed on are not known. */
 	link: CalendarLink | null;
 	event: EventState;
-	/** The id of the connection that is synced. */
-	connection: ID;
 	/** The zone a time in UTC is read in when neither the task nor its link has one. */
 	zone: string;
 	/** To the millisecond: it is the mark of what is sent, by which two sends of one task are told apart. */
@@ -241,7 +237,6 @@ function merge({ link, now }: CalendarDecision, task: CalendarTask, agreed: Agre
 /** What to do for one task, its link and its event. */
 export function decide(input: CalendarDecision): CalendarAction {
 	const { task, link, event } = input;
-	if (link !== null && link.calendar !== input.connection) return { kind: "skip" };
 	const synced = task !== null && syncsToCalendar(task) ? task : null;
 	if (link === null && synced === null) return { kind: "nothing" };
 	// Before the event is read, and when it is gone, nothing tells whether a send arrived.
@@ -314,7 +309,7 @@ const LEAST_ALL_GONE = 2;
  * may be gone is missing from the count.
  */
 export function goneAtOnce<T extends Pick<CalendarDecision, "taskId" | "task" | "link"> & { action: Exclude<CalendarAction, { kind: "read" }> }>(decided: readonly T[], waiting: ReadonlySet<ID>): T[] {
-	const linked = decided.filter(({ task, link, action }) => link !== null && !isOnItsWay(action) && action.kind !== "skip" && task?.status === "open" && syncsToCalendar(task));
+	const linked = decided.filter(({ task, link, action }) => link !== null && !isOnItsWay(action) && task?.status === "open" && syncsToCalendar(task));
 	const gone = linked.filter(({ action }) => action.kind === "clear" || ("putBack" in action && action.putBack));
 	const isAll = gone.length === linked.length && gone.length >= LEAST_ALL_GONE;
 	return gone.length >= MANY_GONE || isAll ? gone : gone.filter(({ taskId }) => waiting.has(taskId));

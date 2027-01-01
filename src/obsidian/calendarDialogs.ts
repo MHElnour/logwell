@@ -1,5 +1,5 @@
 import { type App, SecretComponent, Setting } from "obsidian";
-import { CALENDAR_NAME, CALENDAR_SERVICES, type PasswordGuide } from "../app/calendarConnection";
+import { CALENDAR_NAME, CALENDAR_SERVICES, type CalendarConnection, calendarLabel, type PasswordGuide } from "../app/calendarConnection";
 import type { FirstSyncCounts } from "../app/calendarSetup";
 import type { CalDavCalendar } from "../app/ports";
 import { plural, pluralWord } from "../domain/text";
@@ -52,14 +52,14 @@ export function pickCalendar(app: App, calendars: readonly CalDavCalendar[], acc
 	);
 }
 
-export async function confirmDisconnect(app: App, name: string, accent: string): Promise<boolean> {
+export async function confirmDisconnect(app: App, { name, service }: CalendarConnection, accent: string): Promise<boolean> {
 	const message = `Syncing stops. Your tasks stay as they are, and the "${name}" calendar stays on the server. You can delete it in your calendar app.`;
-	return (await choose(app, "Disconnect the calendar?", message, [{ label: "Disconnect", value: true, cta: true }], undefined, undefined, accent)) === true;
+	return (await choose(app, `Disconnect the ${calendarLabel(service)}?`, message, [{ label: "Disconnect", value: true, cta: true }], undefined, undefined, accent)) === true;
 }
 
 /** What to do for the tasks whose events are gone; null for later. */
-export function reviewGone(app: App, titles: readonly string[], accent: string): Promise<"clear" | "putBack" | null> {
-	return openFormModal<"clear" | "putBack">(app, goneText(titles.length), SCOPE, accent, (content, done, cancel) => {
+export function reviewGone(app: App, service: string, titles: readonly string[], accent: string): Promise<"clear" | "putBack" | null> {
+	return openFormModal<"clear" | "putBack">(app, goneText(titles.length, calendarLabel(service)), SCOPE, accent, (content, done, cancel) => {
 		el(content, "p", "", {}, "They may have been deleted on purpose, or the server may have lost them.");
 		const list = el(content, "ul");
 		for (const title of titles.slice(0, TITLES_SHOWN)) el(list, "li", "", {}, title);
@@ -100,7 +100,7 @@ function showPasswordSteps(app: App, name: string, { steps, note }: PasswordGuid
 
 /** Another secret for the password, or the same one after its text was changed. Null when dismissed. */
 export function pickPassword(app: App, secretId: string, service: string, accent: string): Promise<string | null> {
-	return openFormModal<string>(app, "Change password", SCOPE, accent, (content, done, cancel) => {
+	return openFormModal<string>(app, `Change password for the ${calendarLabel(service)}`, SCOPE, accent, (content, done, cancel) => {
 		let chosen = secretId;
 		const row = new Setting(content).setName("Password");
 		describePassword(app, row.descEl, service, accent);

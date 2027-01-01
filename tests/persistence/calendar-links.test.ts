@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decide, type EventState } from "../../src/domain/caldav/decision";
 import { newEvent, syncedValues } from "../../src/domain/caldav/event";
 import type { JournalOp } from "../../src/persistence/journal";
-import { collectionsOf, type DbData } from "../../src/persistence/schema";
+import { collectionsOf, CURRENT_SCHEMA_VERSION, type DbData, recordId } from "../../src/persistence/schema";
 import { readHeader, serializeDb } from "../../src/persistence/serializer";
 import { asSchema8, atSchema, BACKUP_ROOT, day, DB_PATH, descendant, emptyDbText, harness, type Harness, load, loadWithIssues, makeCalendarLink, makeTask, recoveredFrom, withTask } from "./fixtures";
 
@@ -15,21 +15,24 @@ const VALUES = syncedValues(makeTask("t1", { scheduled: day("2026-10-12"), deadl
 const SENT = { ...VALUES, start: "2026-10-13", mark: "2026-10-07T07:58:00.123Z" };
 const LINK = makeCalendarLink("t1", { etag: "e1", base: VALUES });
 
+/** The event of the same task in another calendar. */
+const ELSEWHERE = { ...LINK, calendar: "c-0" };
 /** `LINK` after its database was replaced: which event it is, and nothing of what the event said. */
 const FORGOTTEN = { ...LINK, etag: null, base: {} };
 
-const linked = (data: DbData, links = [LINK]): DbData => ({ ...data, calendarLinks: new Map(links.map((l) => [l.taskId, l])) });
+const linked = (data: DbData, links = [LINK]): DbData => ({ ...data, calendarLinks: new Map(links.map((l) => [recordId("calendarLinks", l), l])) });
 /** A database that holds the task of `LINK` and `links`. */
 const linkedText = (links = [LINK]): string => serializeDb(linked(withTask(load(emptyDbText()), makeTask("t1")).next, links));
-const put = (link = LINK): JournalOp => ({ c: "calendarLinks", id: link.taskId, v: link });
-const remove = (link = LINK): JournalOp => ({ c: "calendarLinks", id: link.taskId, v: null });
-/** The ids of the tasks that have a calendar link. */
+const put = (link = LINK, id = recordId("calendarLinks", link)): JournalOp => ({ c: "calendarLinks", id, v: link });
+const remove = (id = recordId("calendarLinks", LINK)): JournalOp => ({ c: "calendarLinks", id, v: null });
+/** The keys of the calendar links. */
 const linkedIn = (text: string) => [...load(text).calendarLinks.keys()];
 
 describe("a database with calendar links", () => {
 	it.each([
 		["no link", [], []],
-		["a link", [[LINK]], ["t1"]],
+		["a link", [[LINK]], ["c-1:t1"]],
+		["links of one task with two calendars", [[LINK, ELSEWHERE]], ["c-0:t1", "c-1:t1"]],
 		["a link that was removed", [[LINK], []], []],
 	])("with %s has the same ones in the save, the snapshots, the conflict copy, the export and a recovered revision", async (_name, steps, expected) => {
 		const h = harness();
@@ -68,20 +71,25 @@ describe("a database with calendar links", () => {
 	});
 
 	it.each<[name: string, snapshot: string, saves: JournalOp[][], links: string[]]>([
-		["a link added after a schema 8 snapshot", asSchema8(emptyDbText()), [[put()]], ["t1"]],
+		["a link added after a schema 8 snapshot", asSchema8(emptyDbText()), [[put()]], ["c-1:t1"]],
 		["a link added and removed again after a schema 8 snapshot", asSchema8(emptyDbText()), [[put()], [remove()]], []],
-		["a link added after a snapshot", linkedText([]), [[put()]], ["t1"]],
+		["a link added after a snapshot", linkedText([]), [[put()]], ["c-1:t1"]],
 		["the last link removed after a snapshot", linkedText(), [[remove()]], []],
+		["one of two links of a task removed after a snapshot", linkedText([LINK, ELSEWHERE]), [[remove()]], ["c-0:t1"]],
+		// Schema 9 logged a link under its task alone.
+		["a link added after a schema 9 snapshot", atSchema(linkedText([]), 9), [[put(LINK, "t1")]], ["c-1:t1"]],
+		["a link removed and made again with another calendar after a schema 9 snapshot", atSchema(linkedText(), 9), [[remove("t1")], [put(ELSEWHERE, "t1")]], ["c-0:t1"]],
+		["the last link removed after a schema 9 snapshot", atSchema(linkedText(), 9), [[remove("t1")]], []],
 	])("%s is recovered from the journal", async (_name, snapshot, saves, links) => {
 		const h = await recoveredFrom(snapshot, saves, NOW);
 		expect(linkedIn(h.store.serialize())).toEqual(links);
 		await h.store.restoreRecovered();
 		expect(linkedIn(h.dbText())).toEqual(links);
-		expect(readHeader(h.dbText())?.schemaVersion).toBe(9);
+		expect(readHeader(h.dbText())?.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 	});
 
 	it("a file without the collection loads clean and is not rewritten", async () => {
-		const text = atSchema(asSchema8(linkedText([])), 9);
+		const text = atSchema(asSchema8(linkedText([])), CURRENT_SCHEMA_VERSION);
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
@@ -171,7 +179,7 @@ describe("#37: what a calendar link knew, after its database was replaced", () =
 		const h = await opened(emptyDbText());
 		await h.store.replaceAll(collectionsOf(load(text)), null);
 		const { meta } = load(h.dbText());
-		expect(meta.schemaVersion).toBe(9);
+		expect(meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 		expect(h.dbText()).toBe(serializeDb({ ...load(text), meta }));
 	});
 
@@ -192,8 +200,8 @@ describe("#37: what a calendar link knew, after its database was replaced", () =
 		const h = await opened(emptyDbText());
 		await h.store.replaceAll(collectionsOf(load(serializeDb(linked(withTask(load(emptyDbText()), restored).next, [OPEN])))), null);
 		const task = h.store.data.tasks.get("t1")!;
-		const link = h.store.data.calendarLinks.get("t1")!;
-		const decideFor = (event: EventState) => decide({ taskId: "t1", task, link, event, connection: link.calendar, zone: "Europe/Berlin", now: NOW });
+		const link = h.store.data.calendarLinks.get("c-1:t1")!;
+		const decideFor = (event: EventState) => decide({ taskId: "t1", task, link, event, zone: "Europe/Berlin", now: NOW });
 		const today = newEvent({ ...task, title: "Moved in the calendar", scheduled: day("2026-10-20") }, "logwell-t1", NOW);
 
 		const differs = decideFor({ state: "there", etag: "e9", text: today });
@@ -247,6 +255,7 @@ describe("damaged calendar links", () => {
 		["a time that is none", [{ ...LINK, modifiedAt: "zzz" }], [{ ...LINK, modifiedAt: "1970-01-01T00:00:00.000Z" }], ["The calendar link of a task (t1) had an unreadable time; it was set to the oldest possible."]],
 		["two links of one task, the newer one last", [older, LINK], [LINK], [TWICE]],
 		["two links of one task, the newer one first", [LINK, older], [LINK], [TWICE]],
+		["two links of one task with two calendars", [ELSEWHERE, LINK], [ELSEWHERE, LINK], []],
 		["a collection that is no list", { t1: LINK }, [], ["The calendar links could not be read and have been removed."]],
 	])("%s: the rest is kept, the repair is told and the database stays writable", async (_name, links, kept, issues) => {
 		const sound = makeCalendarLink("t9");
@@ -272,7 +281,7 @@ describe("damaged calendar links", () => {
 		await h.store.open();
 		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
 		expect(h.dbText()).toBe(text);
-		expect(h.store.data.calendarLinks.get("t1")!.base).toEqual({ ...VALUES, place: "Room 4" });
+		expect(h.store.data.calendarLinks.get("c-1:t1")!.base).toEqual({ ...VALUES, place: "Room 4" });
 	});
 
 	it("the values of a send without an answer are kept, beside the synced ones, alone, and when nothing was to be left", async () => {
@@ -299,7 +308,7 @@ describe("damaged calendar links", () => {
 		const h = harness(text);
 		await h.store.open();
 		expect(h.events).toEqual([{ type: "loaded", cause: "open" }]);
-		expect(h.store.data.calendarLinks.has("gone")).toBe(true);
+		expect(h.store.data.calendarLinks.has("c-1:gone")).toBe(true);
 		expect(h.dbText()).toBe(text);
 	});
 });

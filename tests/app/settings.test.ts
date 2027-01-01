@@ -12,7 +12,7 @@ describe("setting texts", () => {
 	type Def = { name?: string; desc?: string; control?: { key?: string } } & { items?: Def[] };
 
 	function definitions(): Def[] {
-		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" }, settings: DEFAULT_SETTINGS } as never);
 		const flat = (items: Def[]): Def[] => items.flatMap((i) => (i.items ? flat(i.items) : [i]));
 		return flat(tab.getSettingDefinitions() as unknown as Def[]);
 	}
@@ -52,7 +52,7 @@ describe("evening time setting", () => {
 	});
 
 	it("is a declarative setting with sentence-case text and validation", async () => {
-		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" }, settings: DEFAULT_SETTINGS } as never);
 		const flat = (items: unknown[]): Record<string, unknown>[] =>
 			items.flatMap((i) => {
 				const o = i as { items?: unknown[] } & Record<string, unknown>;
@@ -204,16 +204,22 @@ describe("calendar settings", () => {
 		calendar: "https://cloud.example.com/dav/calendars/sam/1b2c/",
 		name: "Logwell",
 		userName: "sam",
+		secretId: "logwell-calendar",
 	};
+	/** As 0.8.0 stored it: one calendar, and its secret beside it. */
+	const { secretId: calendarSecretId, ...calendarConnection } = CONNECTION;
 
 	it("settings of a released version open unchanged, with no calendar", () => {
-		const { calendarConnection: _c, calendarSecretId: _s, calendarSyncMinutes: _m, ...released } = { ...DEFAULT_SETTINGS, activeDatabasePath: "Logwell.cpbase", tickTickSecretId: "my-token", tickTickPullMinutes: 20 };
-		expect(sanitizeSettings(released)).toEqual({ ...released, calendarConnection: null, calendarSecretId: "", calendarSyncMinutes: 5 });
+		const { calendars: _c, calendarSyncMinutes: _m, ...released } = { ...DEFAULT_SETTINGS, activeDatabasePath: "Logwell.cpbase", tickTickSecretId: "my-token", tickTickPullMinutes: 20 };
+		expect(sanitizeSettings(released)).toEqual({ ...released, calendars: [], calendarSyncMinutes: 5 });
 	});
 
-	it("keeps a connection, the name of its secret and the minutes", () => {
-		const stored = { calendarConnection: CONNECTION, calendarSecretId: "logwell-calendar", calendarSyncMinutes: 15 };
-		expect(sanitizeSettings(JSON.parse(JSON.stringify(stored)))).toMatchObject(stored);
+	it.each<[string, object, CalendarConnection[]]>([
+		["every connection with the name of its secret", { calendars: [CONNECTION, { ...CONNECTION, id: "c-2", secretId: "" }] }, [CONNECTION, { ...CONNECTION, id: "c-2", secretId: "" }]],
+		["the calendar of 0.8.0, as a list of one", { calendarConnection, calendarSecretId }, [CONNECTION]],
+		["no calendar once the last one was disconnected, whatever 0.8.0 left", { calendars: [], calendarConnection, calendarSecretId }, []],
+	])("keeps %s, and the minutes", (_name, stored, calendars) => {
+		expect(sanitizeSettings(JSON.parse(JSON.stringify({ ...stored, calendarSyncMinutes: 15 })))).toMatchObject({ calendars, calendarSyncMinutes: 15 });
 	});
 
 	it.each<[string, unknown]>([
@@ -223,9 +229,8 @@ describe("calendar settings", () => {
 		["a service Logwell does not know", { ...CONNECTION, service: "constructor" }],
 		["a calendar address that is none", { ...CONNECTION, calendar: "cloud" }],
 		["a server that would get the password unencrypted over the internet", { ...CONNECTION, server: "http://cloud.example.com/" }],
-	])("a damaged connection is none, and every other setting stays: %s", (_name, calendarConnection) => {
-		const s = sanitizeSettings({ calendarConnection, calendarSecretId: "logwell-calendar", upcomingDays: 7 });
-		expect(s).toMatchObject({ calendarConnection: null, calendarSecretId: "logwell-calendar", upcomingDays: 7 });
+	])("a damaged connection is dropped alone, and every other setting stays: %s", (_name, damaged) => {
+		expect(sanitizeSettings({ calendars: [damaged, CONNECTION], upcomingDays: 7 })).toMatchObject({ calendars: [CONNECTION], upcomingDays: 7 });
 	});
 
 	it.each([

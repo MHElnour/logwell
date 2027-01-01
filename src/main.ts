@@ -175,7 +175,9 @@ export default class CheckpointPlugin extends Plugin {
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData(this.settings);
+		// 0.8.0 on another computer knows one calendar, and drops the list when it saves. So the first one is kept as it does.
+		const [first] = this.settings.calendars;
+		await this.saveData({ ...this.settings, calendarConnection: first ?? null, calendarSecretId: first?.secretId ?? "" });
 	}
 
 	/** Changes these settings together. When they cannot be saved they stay as they were, and it throws. */

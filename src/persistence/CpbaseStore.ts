@@ -16,6 +16,7 @@ import {
 	createEmptyDb,
 	isSafeId,
 	PLACEHOLDER_DB_ID,
+	recordId,
 	withDeviceRevision,
 } from "./schema";
 import { type ParseFailure, RecordLineCache, parseDbText, readHeader, revisionOf, serializeDb, serializeRecord } from "./serializer";
@@ -191,7 +192,8 @@ function withCurrentRepeats(read: ReadText, chain: readonly JournalEntry[], now:
 	if (read.migratedFrom === null) return { data: replayJournal(read.data, chain, CURRENT_FORMAT), dropped: [], leftOut: [] };
 	const moved = moveSeriesNotes(fillDueDates(replayJournal(read.data, chain, OLD_FORMAT), read.migratedFrom), now, calendar);
 	const { data, dropped } = convertRepeats(moved.data, now, calendar);
-	return { data, dropped: moved.dropped, leftOut: leftOutTexts(dropped) };
+	const calendarLinks = new Map([...data.calendarLinks.values()].map((link) => [recordId("calendarLinks", link), link]));
+	return { data: { ...data, calendarLinks }, dropped: moved.dropped, leftOut: leftOutTexts(dropped) };
 }
 
 /** `loadText` before `withCurrentRepeats`. */

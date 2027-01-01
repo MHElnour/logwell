@@ -373,11 +373,11 @@ describe("views, export and import", () => {
 			h.setCalendarLinks([makeCalendarLink("t1", { event: "newer.ics", modifiedAt: "2026-09-20T09:00:00.000Z" })]);
 			const newer = h.app.data.exportJson();
 			await h.app.store.restoreSnapshot(older!.path);
-			expect(h.app.store.state.calendarLinks.get("t1")?.event).toBe("older.ics");
+			expect(h.app.store.state.calendarLinks.get("c-1:t1")?.event).toBe("older.ics");
 			const r = h.app.data.previewImport(newer);
 			if (!r.ok) throw new Error(r.message);
 			await h.app.data.importMerge(r.preview);
-			expect(h.app.store.state.calendarLinks.get("t1")?.event).toBe("newer.ics");
+			expect(h.app.store.state.calendarLinks.get("c-1:t1")?.event).toBe("newer.ics");
 		});
 
 		/** A task with a date, and a link that knows what its event said, with a send still open. */
@@ -401,13 +401,13 @@ describe("views, export and import", () => {
 			await h.app.data.importMerge(r.preview);
 
 			const links = h.app.store.state.calendarLinks;
-			expect(links.get("kept")).toEqual(knownLink("kept"));
-			expect(links.get("brought")).toEqual(forgotten(knownLink("brought")));
-			expect(links.get("replaced")).toEqual(forgotten(newer));
+			expect(links.get("c-1:kept")).toEqual(knownLink("kept"));
+			expect(links.get("c-1:brought")).toEqual(forgotten(knownLink("brought")));
+			expect(links.get("c-1:replaced")).toEqual(forgotten(newer));
 			expect(load(h.dbText()).calendarLinks).toEqual(links);
 			// Its event may be deleted since: the date it came with is never cleared for that.
-			const link = links.get("brought")!;
-			const action = decide({ taskId: "brought", task: h.app.store.state.tasks.get("brought")!, link, event: { state: "gone" }, connection: link.calendar, zone: "Europe/Berlin", now: later });
+			const link = links.get("c-1:brought")!;
+			const action = decide({ taskId: "brought", task: h.app.store.state.tasks.get("brought")!, link, event: { state: "gone" }, zone: "Europe/Berlin", now: later });
 			expect(action.kind).toBe("create");
 		});
 
@@ -419,10 +419,10 @@ describe("views, export and import", () => {
 			const r = h.app.data.previewImport(h.app.data.exportJson());
 			if (!r.ok) throw new Error(r.message);
 			await h.app.data.importReplace(r.preview);
-			expect(h.app.store.state.calendarLinks.get("t1")).toEqual(forgotten(knownLink("t1")));
+			expect(h.app.store.state.calendarLinks.get("c-1:t1")).toEqual(forgotten(knownLink("t1")));
 			h.setCalendarLinks([knownLink("t1")]);
 			await h.app.store.restoreSnapshot(same.path);
-			expect(h.app.store.state.calendarLinks.get("t1")).toEqual(forgotten(knownLink("t1")));
+			expect(h.app.store.state.calendarLinks.get("c-1:t1")).toEqual(forgotten(knownLink("t1")));
 		});
 
 		it.each<[name: string, backup: string, replace: (h: AppHarness, text: string) => Promise<void>]>([
@@ -444,15 +444,15 @@ describe("views, export and import", () => {
 					await h.store.restoreSnapshot(path);
 				},
 			],
-		])("%s with a backup from before calendar links drops them after a backup of them, and the file stays at schema 9", async (_name, kind, replace) => {
+		])("%s with a backup from before calendar links drops them after a backup of them, and the file stays at schema 10", async (_name, kind, replace) => {
 			const h = await appHarness();
 			const old = h.app.data.exportJson();
 			h.setCalendarLinks([makeCalendarLink("t1")]);
 			await h.saveNow();
 			await replace(h, old);
-			expect(load(h.dbText())).toMatchObject({ meta: { schemaVersion: 9 }, calendarLinks: new Map() });
+			expect(load(h.dbText())).toMatchObject({ meta: { schemaVersion: 10 }, calendarLinks: new Map() });
 			const kept = (await h.fs.list(`${BACKUP_ROOT}/db-1/snapshots`)).filter((p) => p.includes(`/${kind}-`));
-			expect(kept.map((p) => [...load(h.fs.files.get(p)!).calendarLinks.keys()])).toEqual([["t1"]]);
+			expect(kept.map((p) => [...load(h.fs.files.get(p)!).calendarLinks.keys()])).toEqual([["c-1:t1"]]);
 		});
 
 		it("merge: a deletion newer than the last edit wins over the live copy", async () => {

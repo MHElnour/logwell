@@ -74,16 +74,17 @@ Computers only. Sync stays off until you connect a calendar. See [Calendar sync]
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Service** | **iCloud**, **Nextcloud** or **Other (CalDAV)**. Shown until a calendar is connected, like the next four rows. | Nextcloud |
+| **Service** | **iCloud**, **Nextcloud** or **Other (CalDAV)**. Shown until a calendar is connected, and after **Add calendar…**, like the next four rows. | Nextcloud |
 | **Server address** | The address of your calendar server. Not shown for iCloud. | Empty |
 | **User name** | The name you sign in with. For iCloud, the email address of your Apple account. | Empty |
 | **Password** | The secret in Obsidian's secret storage that holds your password. The password is never stored in your vault. | None |
-| **Connect…** | Shows what will be sent, then connects. | |
-| **Sync with the calendar on this device** | Turns sync on for this computer only. Connecting turns it on. | Off |
-| **Check the calendar every** | Minutes between checks, from 5 to 60. Your edits are sent within a few seconds whatever this is. Available while sync is on. | 5 |
-| **Calendar** | The name of the connected calendar and your account, with **Disconnect…**. | |
+| **Connect…** | Shows what will be sent, then connects. **Cancel** beside it closes the fields for one more calendar. | |
+| **Calendar** | The name of a connected calendar and your account, with **Disconnect…**. Each connected calendar has this row and the next. | |
+| **Sync with the calendar on this device** | Turns sync with that calendar on for this computer only. Connecting turns it on. | Off |
+| **Add another calendar** | **Add calendar…** shows the fields to connect one more. Every connected calendar gets all your scheduled tasks. | |
+| **Check the calendars every** | Minutes between checks, from 5 to 60. Your edits are sent within a few seconds whatever this is. Available while sync is on for a calendar. | 5 |
 
-While sync is on, the group also shows when the last sync ran, with **Sync now**, or what needs your attention.
+While sync is on for a calendar, the group also shows when its last sync ran, with **Sync now**, or what needs your attention.
 
 ### AI apps
 
@@ -116,7 +117,7 @@ Open the command palette and type the command's name. Obsidian shows each one wi
 | **Create database** | Creates a new database and makes it active. |
 | **Undo last task change** | Reverts the latest change you made in Logwell and says what was undone, or "Nothing to undo." |
 | **Sync with TickTick now** | Pulls from and pushes to TickTick for every linked list at once. Shown while a token is set, sync is on for this device, a list is linked and the database can be written. |
-| **Sync with the calendar now** | Syncs with the calendar at once. Shown while a calendar is connected, sync is on for this device and the database can be written. |
+| **Sync with the calendar now** | Syncs with every calendar that is on, at once. Shown while a calendar is connected, sync is on for this device and the database can be written. |
 
 If no database is active, a command that needs one shows "No Logwell database is active." with a **Create database** button.
 
