@@ -14,7 +14,7 @@ const MIN_LIST = 440;
 /** The sections the UI tests read, with the selectors every rule of the section starts with. */
 const SECTIONS: [string, RegExp][] = [
 	["M3 calendar", /^\.checkpoint-view/],
-	["Release B windowed lists", /^\.checkpoint-view /],
+	["Release B windowed lists", /^\.(cp-root|checkpoint-view) /],
 	["M5 focus", /^(\.checkpoint-view |\.status-bar-item\.cp-focus-status)/],
 	["M6 habits", /^\.checkpoint-(view|habit-dialog)/],
 	["#4 dashboard block", /^(\.checkpoint-view ?|\.cm-embed-block )\.cp-block\b/],

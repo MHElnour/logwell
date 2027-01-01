@@ -62,7 +62,7 @@ If you would rather pick than type, the add bar has two buttons for it.
 - On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type the minutes.
 - **Clear** removes the values, and **OK** closes the window.
 
-**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**. In **List** you pick one list, and in **Matrix quadrant** one of the four quadrants. In **Tags** you can switch on more than one.
+**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**. In **List** you pick one list, and in **Matrix quadrant** one of the four quadrants. In **Tags** you can switch on more than one. **Description note** opens your notes: type part of a name and choose one.
 
 What you pick shows as a chip next to the recognized ones, with × to remove it. A value you set by hand wins over typed text, which then shows as a suggestion such as "Replace date?".
 
@@ -71,7 +71,7 @@ In the Quick add task window, **All fields** lists these:
 - **Date**, with **Time** beside it. **Time** needs a date first.
 - **Deadline**, **Repeat** and **Duration (min)**.
 - **List**, **Matrix** (**Urgent** and **Important**) and **Tags**. Click **List** to open your lists, each with its icon.
-- **Note** (**Link existing note**).
+- **Note** (**Link existing note**). Type part of a note's name to find it.
 
 A repeating task has no deadline. If you add both, the task is saved without the deadline, and a notice tells you.
 

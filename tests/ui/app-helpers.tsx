@@ -136,8 +136,8 @@ export class U1Host implements UiHost {
 	resolveNoteLinks(): string[] {
 		return [];
 	}
-	async pickNote(): Promise<string | null> {
-		return null;
+	notePaths(): string[] {
+		return [...this.h.notes.files.keys()].filter((path) => path.endsWith(".md")).sort();
 	}
 	async pickCategory() {
 		return this.nextCategory;
@@ -335,7 +335,7 @@ export interface QuickFormOptions {
 	weekStart?: WeekStart;
 	eveningTime?: string;
 	keepOpen?: boolean;
-	pickNote?: () => Promise<string | null>;
+	notePaths?: () => string[];
 	resolveNote?: (text: string) => string[];
 	/** Where the form goes (the body by default). */
 	parent?: HTMLElement;
@@ -391,7 +391,7 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 			weekStart={() => opts.weekStart ?? "MO"}
 			eveningTime={() => opts.eveningTime ?? "20:00"}
 			keepOpen={() => opts.keepOpen ?? false}
-			pickNote={opts.pickNote ?? (async () => null)}
+			notePaths={opts.notePaths ?? (() => [])}
 			resolveNote={opts.resolveNote ?? (() => [])}
 			host={host}
 			attachTokenSuggest={(input, onBind) => {
@@ -416,30 +416,6 @@ export async function mountQuickForm(opts: QuickFormOptions = {}): Promise<Quick
 	);
 	await settle();
 	return m;
-}
-
-/**
- * A note picker that does what Obsidian's dialog does, in its order: it takes the focus; `close` takes it off the page,
- * gives the focus back to what had it, if that is still there, and answers after that (null when cancelled).
- */
-export function notePicker() {
-	const picker = {
-		close: (_path: string | null): void => {
-			throw new Error("The picker is not open");
-		},
-		pickNote: () =>
-			new Promise<string | null>((resolve) => {
-				const opener = document.activeElement as HTMLElement;
-				const field = document.body.appendChild(document.createElement("input"));
-				field.focus();
-				picker.close = (path) => {
-					field.remove();
-					if (opener.isConnected) opener.focus();
-					window.setTimeout(() => resolve(path), 0);
-				};
-			}),
-	};
-	return picker;
 }
 
 /** The parts of a Quick Add form: the title input, the tools and their popovers, a day of the date popover's month. */

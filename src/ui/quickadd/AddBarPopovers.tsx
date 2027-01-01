@@ -15,6 +15,7 @@ import { useUniqueId } from "../hooks";
 import { ICON } from "../icons";
 
 import { QUADRANT_LIST, quadrantWords } from "../matrix/quadrants";
+import { NotePicker } from "../NotePicker";
 import { OptionList, listOptions } from "../OptionList";
 import { focusables, popoverBox } from "../popoverKeys";
 import { usePopoverFit } from "../popoverFit";
@@ -41,6 +42,8 @@ function Row(props: {
 	row: string;
 	value?: string;
 	expanded?: boolean;
+	/** It opens a popover of its own. */
+	haspopup?: "dialog";
 	disabled?: boolean;
 	title?: string;
 	onClick: () => void;
@@ -50,6 +53,7 @@ function Row(props: {
 			type="button"
 			class="cp-pop-row"
 			data-row={props.row}
+			aria-haspopup={props.haspopup}
 			aria-expanded={props.expanded}
 			disabled={props.disabled}
 			title={props.title}
@@ -272,12 +276,13 @@ export function DatePopover(props: PopoverProps & { weekStart: WeekStart }) {
 
 // -- More menu ------------------------------------------------------------------
 
-export function MorePopover(props: PopoverProps & { pickNote: () => Promise<string | null> }) {
+export function MorePopover(props: PopoverProps & { notePaths: () => readonly string[] }) {
 	const { model, host } = props;
 	const id = useUniqueId("cp-more-pop");
 	const [dialogLabelId, priorityLabelId, subTitleId] = ["dialog", "priority", "sub"].map((k) => `${id}-${k}`) as [string, string, string];
 	const rootRef = useRef<HTMLDivElement>(null);
 	const [sub, setSub] = useState<"list" | "tags" | "quadrant" | null>(null);
+	const [isPickingNote, setIsPickingNote] = useState(false);
 	const app = model.env.app;
 	const categories = app.categories.list();
 	const tags = tagsByLabel(app.store.state.tags);
@@ -365,14 +370,21 @@ export function MorePopover(props: PopoverProps & { pickNote: () => Promise<stri
 					value={tagKeys.length === 0 ? "None" : `${tagKeys.length}`}
 					onClick={() => setSub("tags")}
 				/>
-				<Row
-					host={host}
-					icon={ICON.note}
-					label="Description note"
-					row="note"
-					value={notePath === null ? "None" : noteDisplayName(notePath)}
-					onClick={() => void model.linkPickedNote(props.pickNote)}
-				/>
+				<div class="cp-pop-line">
+					<Row
+						host={host}
+						icon={ICON.note}
+						label="Description note"
+						row="note"
+						value={notePath === null ? "None" : noteDisplayName(notePath)}
+						haspopup="dialog"
+						expanded={isPickingNote}
+						onClick={() => setIsPickingNote(!isPickingNote)}
+					/>
+					{isPickingNote && (
+						<NotePicker host={host} paths={props.notePaths} chosen={notePath} onPick={(path) => model.linkPickedNote(path)} onClose={() => setIsPickingNote(false)} />
+					)}
+				</div>
 				<Row
 					host={host}
 					icon={ICON.railMatrix}

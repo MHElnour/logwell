@@ -1,6 +1,7 @@
 import { ChoiceField } from "./ChoiceField";
 import { ICON } from "./icons";
 import { closeLinePopover } from "./LinePopover";
+import { NotePicker } from "./NotePicker";
 import { listOptions } from "./OptionList";
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -32,7 +33,7 @@ export function QuickAddForm(props: {
 	/** Draws the icons. The same object for as long as the form is open. */
 	host: IconHost;
 	keepOpen: () => boolean;
-	pickNote: () => Promise<string | null>;
+	notePaths: () => readonly string[];
 	resolveNote: (linktext: string) => string[];
 	attachTokenSuggest: UiHost["attachTokenSuggest"];
 	onSaved: (title: string, warnings: string[]) => void;
@@ -55,6 +56,7 @@ export function QuickAddForm(props: {
 	});
 	// The Repeat field of "All fields" opens its picker in place; Escape closes it before the modal.
 	const [repeatOpen, setRepeatOpen] = useState(false);
+	const [isPickingNote, setIsPickingNote] = useState(false);
 	const repeatOpenRef = useRef(false);
 	repeatOpenRef.current = repeatOpen;
 	const formRef = useRef<HTMLFormElement>(null);
@@ -109,7 +111,7 @@ export function QuickAddForm(props: {
 				autoFocus
 				weekStart={props.weekStart()}
 				host={host}
-				pickNote={props.pickNote}
+				notePaths={props.notePaths}
 			/>
 			<details class="cp-quick-add-all">
 				<summary>All fields</summary>
@@ -222,13 +224,20 @@ export function QuickAddForm(props: {
 						<span class="cp-field-label">Note</span>
 						<div class="cp-field-control">
 							{notePath === null ? (
-								<button
-									type="button"
-									class="cp-field-action"
-									onClick={() => void model.linkPickedNote(props.pickNote)}
-								>
-									Link existing note
-								</button>
+								<span class="cp-pop-line">
+									<button
+										type="button"
+										class="cp-field-action"
+										aria-haspopup="dialog"
+										aria-expanded={isPickingNote}
+										onClick={() => setIsPickingNote(!isPickingNote)}
+									>
+										Link existing note
+									</button>
+									{isPickingNote && (
+										<NotePicker host={host} paths={props.notePaths} chosen={null} onPick={(path) => model.linkPickedNote(path)} onClose={() => setIsPickingNote(false)} />
+									)}
+								</span>
 							) : (
 								<span class="cp-chip">
 									<span class="cp-chip-text" title={notePath}>

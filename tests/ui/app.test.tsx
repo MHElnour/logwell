@@ -4,17 +4,16 @@ import { CpbaseStore } from "../../src/persistence/CpbaseStore";
 import type { ButtonSpec, QuickAddPreset } from "../../src/ui/host";
 import { TOGGLE_COMPLETE_EVENT } from "../../src/ui/rowItem";
 import { appHarness, makeReadOnly } from "../app/harness";
-import { keydown, mountApp, mountQuickForm, openProp, settle, typeInto, U1Host } from "./app-helpers";
+import { keydown, mountApp, mountQuickForm, openProp, pickerRow, settle, typeInto, U1Host } from "./app-helpers";
 
 // Smoke tests of the real Preact UI against the real services, with a fake
 // host in place of Obsidian. They catch runtime errors and check the wiring of
 // tasks, notes, subtasks and the app shell that the e2e specs
 // repeat inside Obsidian.
 
-/** The kit's host with scripted confirmations, a scripted note pick, the Quick Add presets asked and note text from the vault. */
+/** The kit's host with scripted confirmations, the Quick Add presets asked and note text from the vault. */
 class FakeHost extends U1Host {
 	chooseAnswers: unknown[] = [];
-	nextNote: string | null = null;
 	readonly presets: QuickAddPreset[] = [];
 	/** Set to make the next note previews fail, as a vault read that throws. */
 	renderFailure: Error | null = null;
@@ -22,9 +21,6 @@ class FakeHost extends U1Host {
 		this.messages.push(message);
 		const answer = this.chooseAnswers.shift();
 		return answer === undefined ? (buttons[0]?.value ?? null) : (answer as T | null);
-	}
-	override async pickNote() {
-		return this.nextNote;
 	}
 	override quickAdd(preset: QuickAddPreset = {}) {
 		this.messages.push("quick add");
@@ -90,8 +86,9 @@ describe("app UI (smoke)", () => {
 		expect(title.value).toBe("Plan the trip");
 		expect(host.messages).toContain("A task needs a title. The previous title was restored.");
 
-		host.nextNote = "Plan.md";
 		byText(root, "button", "Link existing note").click();
+		await settle();
+		pickerRow(root, "Plan.md").click();
 		await settle();
 		expect(root.querySelector(".cp-note-preview")?.textContent).toBe("Plan body text");
 		expect(h.app.store.state.tasks.get(task.id)?.descriptionNote?.path).toBe("Plan.md");

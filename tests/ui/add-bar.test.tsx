@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DURATION_RANGE_MESSAGE } from "../../src/domain/tasks";
 import { focusables } from "../../src/ui/popoverKeys";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
-import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, popDay, pressFocused, pressKey, pressPlain, q, qa, settle, titleInput, typeInto } from "./app-helpers";
+import { click, datePop, dateTool, formTasks, morePop, moreTool, mountApp, mountQuickForm, pickerRow, popDay, pressFocused, pressKey, pressPlain, q, qa, settle, titleInput, typeInto } from "./app-helpers";
 
 // The add bar (highlighting, manual pills, tools), the date popover and the more menu.
 // Real services and parser, a fake host. The harness clock is 2026-10-01T10:00Z (Thursday),
@@ -721,12 +721,12 @@ describe("more menu", () => {
 
 	it("Description note: the row hides .md and keeps any other extension", async () => {
 		for (const [path, shown] of [["Notes/Budget.md", "Budget"], ["Files/report.pdf", "report.pdf"]] as const) {
-			const m = await mountQuickForm({ pickNote: async () => path });
+			const m = await mountQuickForm({ notePaths: () => [path] });
 			await click(moreTool(m.root));
 			const value = () => m.root.querySelector('.cp-pop-row[data-row="note"] .cp-pop-val')?.textContent;
 			expect(value()).toBe("None");
 			await click(m.root.querySelector('.cp-pop-row[data-row="note"]'));
-			await settle();
+			await click(pickerRow(m.root, path));
 			await click(moreTool(m.root));
 			expect(value()).toBe(shown);
 		}

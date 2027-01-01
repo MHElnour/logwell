@@ -2122,14 +2122,18 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
-/* The field of a short list, in place of a system dropdown, and the card it opens. */
+/* A button and the card it opens, where neither a property line nor a section is its line. */
 .cp-root .cp-pop-line {
+	display: flex;
+	flex-direction: column;
 	position: relative;
 	min-width: 0;
 }
 
+/* The field of a short list, in place of a system dropdown, and the card it opens. */
 .cp-root .cp-choice {
 	display: inline-flex;
+	flex-direction: row;
 	max-width: 100%;
 	vertical-align: middle;
 }
@@ -2369,9 +2373,12 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	font-weight: var(--font-semibold);
 }
 
+/* The small text at the right gives way first, down to a few letters, and only then the label. */
 .cp-root .cp-picker-pop .cp-opt-hint {
-	max-width: 35%;
+	flex: 0 999999 auto;
+	min-width: 2.4em;
 	overflow: hidden;
+	text-align: end;
 	text-overflow: ellipsis;
 }
 
@@ -2987,6 +2994,12 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	padding-inline-end: 8px;
 	color: var(--text-faint);
 	white-space: nowrap;
+}
+
+/* The search field of a card in All fields keeps the card's look, not that of the window's fields. */
+.checkpoint-quick-add-modal .cp-quick-add-fields .cp-pop .cp-details-field input[type="text"]:is(:hover, :focus, :focus-visible) {
+	background-color: transparent;
+	outline: none;
 }
 
 /* Stacked fields inside the inline chip picker panel. */
@@ -6124,7 +6137,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* Stands in for the rows of a long list or board column that are not drawn (src/ui/VirtualRows.tsx). Its
    height is the rows' total, set on the element as a custom property; it draws nothing and takes no pointer. */
-.checkpoint-view .cp-virtual-spacer {
+.cp-root .cp-virtual-spacer {
 	flex: none;
 	height: var(--cp-virtual-h, 0);
 	pointer-events: none;

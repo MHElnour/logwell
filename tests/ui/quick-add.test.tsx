@@ -18,7 +18,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { choiceField, choose, click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, notePicker, obsidianElement, type ObsidianElement, openChoice, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, text, titleInput, typeInto } from "./app-helpers";
+import { choiceField, choose, click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, openChoice, pickerField, pickerRow, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, text, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -687,10 +687,22 @@ describe("The short lists of the Quick Add window", () => {
 				return choiceField(fieldsOf(m.root), "Weekday");
 			},
 		],
+		[
+			"the note field of All fields",
+			async (m) => q<HTMLButtonElement>(m.root, ".cp-quick-add-note .cp-field-action"),
+		],
+		[
+			"the note row of the more menu",
+			async (m) => {
+				await click(q(m.root, '.cp-qa-tool[data-tool="more"]'));
+				return q<HTMLButtonElement>(m.root, '.cp-pop-row[data-row="note"]');
+			},
+		],
 	])("Escape closes only the card of %s, and gives its field the focus back", async (_place, open) => {
-		const m = await mountForm();
+		const m = await mountForm({ notePaths: () => ["Budget.md"] });
 		const field = await open(m);
-		await openChoice(field);
+		await click(field);
+		expect(m.root.querySelector(".cp-line-pop")).not.toBeNull();
 
 		expect(m.closeOverlay()).toBe(true);
 		await settle();
@@ -801,31 +813,32 @@ describe("Focus moves of Quick Add", () => {
 
 	describe("after the note picker", () => {
 		const MORE = '.cp-qa-tool[data-tool="more"]';
+		const ROW = '.cp-pop-row[data-row="note"]';
 		const LINK = ".cp-quick-add-note .cp-field-action";
 		const NOTE = '.cp-qa-manual[data-kind="note"]';
 		/** The form with its note picker open, from the more menu or from the button of All fields. */
 		async function openPicker(from: "menu" | "field") {
-			const picker = notePicker();
-			const m = await mountForm({ pickNote: picker.pickNote });
+			const m = await mountForm({ notePaths: () => ["Budget.md"] });
 			if (from === "menu") await click(q(m.root, MORE));
-			const opener = q(m.root, from === "menu" ? '.cp-pop-row[data-row="note"]' : LINK);
+			const opener = q(m.root, from === "menu" ? ROW : LINK);
 			opener.focus();
 			await click(opener);
-			// The picker keeps the focus it took.
-			expect([m.root.querySelector(".cp-pop"), document.activeElement!.parentElement]).toEqual([null, document.body]);
-			return { m, picker };
+			expect(document.activeElement).toBe(pickerField(m.root));
+			return m;
 		}
 
 		it.each([
-			["a pick from the more menu", "menu", "Budget.md", MORE],
-			["a cancel from the more menu", "menu", null, MORE],
-			["a pick from All fields, whose button is gone", "field", "Budget.md", MORE],
-			["a cancel from All fields, back on its button", "field", null, LINK],
-		] as const)("#4: the focus is not lost after %s", async (_name, from, path, focus) => {
-			const { m, picker } = await openPicker(from);
-			picker.close(path);
+			["a pick from the more menu, which closes", "menu", "pick", MORE],
+			["a cancel from the more menu, which stays open", "menu", "cancel", ROW],
+			["a pick from All fields, whose button is gone", "field", "pick", MORE],
+			["a cancel from All fields, back on its button", "field", "cancel", LINK],
+		] as const)("#4: the focus is not lost after %s", async (_name, from, end, focus) => {
+			const m = await openPicker(from);
+			if (end === "pick") await click(pickerRow(m.root, "Budget.md"));
+			else await pressFocused("Escape");
 			await settle();
-			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(m.root.querySelector(".cp-picker-pop")).toBeNull();
+			expect(m.root.querySelector(NOTE) !== null).toBe(end === "pick");
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
@@ -833,33 +846,23 @@ describe("Focus moves of Quick Add", () => {
 			["the button that takes its place", "", LINK],
 			["the title, when the note typed there takes its place", "Read [[Plan]]", ".cp-quick-add-title"],
 		])("#351: removing the note link moves the focus to %s", async (_name, typed, focus) => {
-			const m = await mountForm({ pickNote: async () => "Budget.md", resolveNote: () => ["Plan.md"] });
+			const m = await mountForm({ notePaths: () => ["Budget.md"], resolveNote: () => ["Plan.md"] });
 			await typeInto(titleInput(m.root), typed);
 			await click(q(m.root, MORE));
-			await click(q(m.root, '.cp-pop-row[data-row="note"]'));
+			await click(q(m.root, ROW));
+			await click(pickerRow(m.root, "Budget.md"));
 			const remove = q<HTMLButtonElement>(m.root, '[aria-label="Remove note link"]');
 			remove.focus();
 			await click(remove);
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
-		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
-			const { m, picker } = await openPicker("menu");
-			picker.close(path);
+		it("#4: the focus moved elsewhere closes the picker without a pick, and stays there", async () => {
+			const m = await openPicker("menu");
 			titleInput(m.root).focus();
 			await settle();
-			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect([m.root.querySelector(".cp-picker-pop"), m.root.querySelector(NOTE)]).toEqual([null, null]);
 			expect(document.activeElement).toBe(titleInput(m.root));
-		});
-
-		it("#4: does nothing for a form that is gone by then", async () => {
-			const { m } = await quickModel();
-			const picker = notePicker();
-			const done = m.linkPickedNote(picker.pickNote);
-			m.dispose();
-			picker.close("Budget.md");
-			await done;
-			expect([m.focus, m.notePathValue()]).toEqual([null, null]);
 		});
 	});
 });

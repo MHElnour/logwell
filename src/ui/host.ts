@@ -138,7 +138,8 @@ export interface UiHost {
 	 * tick) and after a dismissal (Escape, a click outside), so a caller can tell the two apart.
 	 */
 	showMenu(evt: MouseEvent | { x: number; y: number }, items: MenuSpec, onClose?: () => void): void;
-	pickNote(): Promise<string | null>;
+	/** The paths of the vault's Markdown files, by path. */
+	notePaths(): string[];
 	pickCategory(): Promise<ID | null>;
 	/**
 	 * A grid picker for a list icon. Resolves to a Lucide name, `null` for "None",

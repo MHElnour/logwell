@@ -6,9 +6,8 @@ import { accentClass } from "../ui/accent";
 import { QuickAddForm } from "../ui/QuickAddForm";
 import { addedText } from "../ui/quickadd/QuickAddModel";
 import type { QuickAddPreset } from "../ui/host";
-import { pickNote } from "./modals";
 import { actionNotice, showError } from "./notices";
-import { resolveNoteLinks } from "./noteLinks";
+import { notePaths, resolveNoteLinks } from "./noteLinks";
 import { leaveEscapeToComposition } from "./resolvingModal";
 import type { DbSession } from "./session";
 import { attachTokenSuggest } from "./suggest";
@@ -50,7 +49,7 @@ export class QuickAddModal extends Modal {
 				weekStart: () => this.plugin.settings.weekStart,
 				host: { setIcon },
 				keepOpen: () => this.plugin.settings.keepQuickAddOpen,
-				pickNote: async () => (await pickNote(this.app))?.path ?? null,
+				notePaths: () => notePaths(this.app),
 				resolveNote: (linktext: string) => resolveNoteLinks(this.app, linktext),
 				// The modal has no UiHost; this has the same shape as UiHost.attachTokenSuggest.
 				attachTokenSuggest: (input: HTMLInputElement, onBind: (d: SpanDecision) => void) => {
