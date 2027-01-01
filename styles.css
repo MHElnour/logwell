@@ -2116,14 +2116,14 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 /* -- The popover of a line or card: as wide as that, one look for its lists and fields -- */
 
-.checkpoint-view .cp-pop.cp-line-pop {
+.cp-root .cp-pop.cp-line-pop {
 	display: flex;
 	flex-direction: column;
 	width: var(--cp-pop-anchor-w, 100%);
 }
 
 /* A line of the fields card is inside the card's border: its popover reaches over that, to the card's edges. */
-.checkpoint-view .cp-details-fields .cp-pop.cp-line-pop {
+.checkpoint-view .cp-prop > .cp-pop.cp-line-pop {
 	width: calc(var(--cp-pop-anchor-w, 100%) + 2 * var(--border-width));
 	margin-left: var(--border-width);
 }
@@ -2240,70 +2240,70 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 /* -- The picker that searches: the field stays, the list under it scrolls -- */
 
-.checkpoint-view .cp-pop.cp-line-pop.cp-picker-pop {
+.cp-root .cp-pop.cp-line-pop.cp-picker-pop {
 	width: max(var(--cp-pop-anchor-w, 100%), 260px);
 	max-height: min(340px, var(--cp-pop-max, 340px));
 }
 
-.checkpoint-view .cp-picker-head {
+.cp-root .cp-picker-head {
 	flex: none;
 	padding: 8px 8px 4px;
 }
 
-.checkpoint-view .cp-picker-pop .cp-pop-body {
+.cp-root .cp-picker-pop .cp-pop-body {
 	padding: 2px 8px 8px;
 	scroll-padding-block: 2px 8px;
 }
 
-.checkpoint-view .cp-pop .cp-picker-row {
+.cp-root .cp-pop .cp-picker-row {
 	cursor: pointer;
 }
 
 /* Only one row stands out: the marked one, which Enter picks. The pointer marks the row it moves over. */
-.checkpoint-view .cp-pop .cp-picker-row:hover {
+.cp-root .cp-pop .cp-picker-row:hover {
 	background: none;
 }
 
-.checkpoint-view .cp-pop .cp-picker-row.is-marked {
+.cp-root .cp-pop .cp-picker-row.is-marked {
 	background: var(--background-modifier-hover);
 }
 
-.checkpoint-view .cp-picker-pop .cp-opt-label {
+.cp-root .cp-picker-pop .cp-opt-label {
 	display: flex;
 }
 
 /* The parent, the arrow after it and the title are the parts of the label. */
-.checkpoint-view .cp-picker-pop .cp-parent-prefix {
+.cp-root .cp-picker-pop .cp-parent-prefix {
 	color: var(--text-faint);
 	font-weight: var(--font-normal);
 	white-space: pre;
 }
 
 /* Where the label is too narrow the parent alone gives way, down to a few letters, and only then the title. */
-.checkpoint-view .cp-picker-parent {
+.cp-root .cp-picker-parent {
 	flex: 0 999999 auto;
 	min-width: 2.4em;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.checkpoint-view .cp-picker-parent.is-short {
+.cp-root .cp-picker-parent.is-short {
 	flex: none;
 }
 
-.checkpoint-view .cp-picker-text {
+.cp-root .cp-picker-text {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.checkpoint-view .cp-picker-match {
+.cp-root .cp-picker-match {
 	color: var(--cp-accent-text);
 	font-weight: var(--font-semibold);
 }
 
-.checkpoint-view .cp-picker-pop .cp-opt-hint {
+.cp-root .cp-picker-pop .cp-opt-hint {
 	max-width: 35%;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -2461,7 +2461,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	padding-bottom: 0;
 }
 
-.cp-root .cp-repeat-pop .cp-pop-body,
+.cp-root .cp-repeat-pop > .cp-pop-body,
 .checkpoint-view .cp-date-editor-pop .cp-pop-body {
 	/* What gets the focus, with its ring, is not left behind the last line; no more, so that the top stays in view. */
 	scroll-padding-bottom: calc(var(--cp-details-btn) + 24px);
@@ -4526,7 +4526,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	overflow-y: auto;
 }
 
-.cp-root .cp-date-pop .cp-pop-body {
+.cp-root .cp-date-pop > .cp-pop-body {
 	padding-top: 10px;
 }
 
@@ -9542,7 +9542,7 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 }
 
 /* -- The faces: the presets, the custom editor and the month of its end date ---------------- */
-.cp-root .cp-repeat-pop .cp-pop-body {
+.cp-root .cp-repeat-pop > .cp-pop-body {
 	padding: 0;
 }
 

@@ -5,7 +5,7 @@ import type { FunctionComponent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isDomainError } from "../domain/errors";
 import { CalendarSection, type CalendarSectionState, initialCalendarState } from "./CalendarSection";
-import { cancelMoveToSection } from "./actions";
+import { cancelRowSubmenu } from "./actions";
 import { ReadOnlyBanner } from "./Banners";
 import { accentClass } from "./accent";
 import { Icon, IconButton, SrOnly, isUndoKey } from "./common";
@@ -121,7 +121,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	live.current = { section, tasksUi, calendarUi, matrixUi, searchUi };
 
 	// A pending "Move to section…" menu must not outlive the view.
-	useLayoutEffect(() => cancelMoveToSection, []);
+	useLayoutEffect(() => cancelRowSubmenu, []);
 
 	// A renamed or deleted tag leaves every section's filter, so no view filters by a tag its menu cannot list.
 	useEffect(() => {

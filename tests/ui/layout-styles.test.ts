@@ -310,7 +310,7 @@ describe("details pane", () => {
 	});
 
 	it("#247: a line's popover is as wide as its line, and a long option ends in an ellipsis", () => {
-		const pop = cssBlock(".checkpoint-view .cp-pop.cp-line-pop {");
+		const pop = cssBlock(".cp-root .cp-pop.cp-line-pop {");
 		expect(pop).toMatch(/width:\s*var\(--cp-pop-anchor-w, 100%\)/);
 		expect(pop).toMatch(/flex-direction:\s*column/);
 		const label = cssBlock(".cp-root .cp-opt-label {");

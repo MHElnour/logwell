@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildList } from "../../src/app/views";
 import { emptyFilter } from "../../src/domain/queries";
 import { INBOX_ID, type Task } from "../../src/domain/types";
-import { cancelMoveToSection, moveToSection, taskMenu } from "../../src/ui/actions";
+import { cancelRowSubmenu, moveToSection, taskMenu } from "../../src/ui/actions";
 import { AddSectionField } from "../../src/ui/AddSectionField";
 import { TaskList } from "../../src/ui/TaskList";
 import { makeReadOnly } from "../app/harness";
@@ -423,7 +423,7 @@ describe('"Move to section…" anchor and timer (#120)', () => {
 		const anchor = document.createElement("div");
 		document.body.appendChild(anchor);
 		moveToSection(m.host, taskOf(m, "A1"), anchor);
-		cancelMoveToSection();
+		cancelRowSubmenu();
 		await new Promise((r) => setTimeout(r, 5));
 		expect(show).not.toHaveBeenCalled();
 		moveToSection(m.host, taskOf(m, "A1"), anchor);

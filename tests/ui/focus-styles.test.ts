@@ -73,7 +73,7 @@ describe("focus stylesheet section", () => {
 	});
 
 	it("#4: a hovered row of the task picker looks like any other: only the marked one stands out", () => {
-		const [hover, marked] = [".checkpoint-view .cp-pop .cp-picker-row:hover", ".checkpoint-view .cp-pop .cp-picker-row.is-marked"];
+		const [hover, marked] = [".cp-root .cp-pop .cp-picker-row:hover", ".cp-root .cp-pop .cp-picker-row.is-marked"];
 		expect(cssBlock(`${hover} {`)).toContain("background: none");
 		expect(cssBlock(`${marked} {`)).toContain("background: var(--background-modifier-hover)");
 		// As strong as the rule for every option, so the order decides.
@@ -82,14 +82,14 @@ describe("focus stylesheet section", () => {
 	});
 
 	it("#4: a parent and a title share the row by their own widths, and a long parent gives way before the title", () => {
-		const parent = cssBlock(".checkpoint-view .cp-picker-parent {");
+		const parent = cssBlock(".cp-root .cp-picker-parent {");
 		// The parent and the arrow are items of the label, not wrapped in one that is taken out of the layout.
 		expect(css).not.toContain("display: contents");
 		// So much more than the title that nothing is taken from it before the parent is at its smallest.
 		expect(parent).toContain("flex: 0 999999 auto");
 		expect(parent).toMatch(/min-width: [\d.]+em/);
-		expect(cssBlock(".checkpoint-view .cp-picker-parent.is-short {")).toContain("flex: none");
-		expect(cssBlock(".checkpoint-view .cp-picker-text {")).toMatch(/flex: 0 1 auto;\s*min-width: 0/);
+		expect(cssBlock(".cp-root .cp-picker-parent.is-short {")).toContain("flex: none");
+		expect(cssBlock(".cp-root .cp-picker-text {")).toMatch(/flex: 0 1 auto;\s*min-width: 0/);
 	});
 
 	it("#247: a set's dot stays centered on the day line and its card does not clip", () => {
