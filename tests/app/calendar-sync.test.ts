@@ -6,7 +6,7 @@ import type { DateSpec, ID, Task } from "../../src/domain/types";
 import { CalDavError, type CalDavErrorKind, EVENTS_PER_READ } from "../../src/app/ports";
 import { edited, unmarked } from "../domain/caldav-fixtures";
 import { at, BACKUP_ROOT, DB_PATH, day, interceptWrite, makeTask, timed } from "../persistence/fixtures";
-import { type CalendarHarness, calendarHarness, CONNECTION, type Fault, ZONE } from "./calendar-harness";
+import { type CalendarHarness, calendarHarness, type Fault, ZONE } from "./calendar-harness";
 import { type AppHarness, loadFile, makeReadOnly, makeWritable, otherDevice } from "./harness";
 import { seededRandom } from "./task-index-seed";
 
@@ -1354,13 +1354,6 @@ describe("over time", () => {
 		for (const id of ["bank", "milk"]) c.expectAgreed(id);
 		expect(await c.h.store.listConflicts()).toEqual([]);
 		await expectQuiet(c);
-	});
-
-	it("two syncs asked for at once run one after the other", async () => {
-		const c = await calendarHarness({ tasks: [BANK] });
-		const [first, second] = await Promise.all([c.sync(), c.sync()]);
-		expect([first.sent, second.sent]).toEqual([1, 0]);
-		expect(c.link("bank")?.calendar).toBe(CONNECTION);
 	});
 });
 

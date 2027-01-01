@@ -3,6 +3,7 @@ import type { CheckpointApp } from "../app/App";
 import type { CalendarConnection } from "../app/calendarConnection";
 import { countLinked, removeCalendarLinks, sentSoFar } from "../app/calendarSetup";
 import { CalendarSync } from "../app/CalendarSync";
+import type { CommandQueue } from "../app/events";
 import type { CheckpointSettings } from "../app/settings";
 import { accentClass } from "../ui/accent";
 import { CalDavHttp } from "./caldavHttp";
@@ -32,6 +33,8 @@ export interface CalendarHostDeps {
 }
 
 export interface ConnectedCalendarDeps extends CalendarHostDeps {
+	/** One sync at a time, whichever calendar it is for. */
+	queue: CommandQueue;
 	/** What `overview` gives may have changed. */
 	changed: () => void;
 	connect: (form: CalendarLoginForm) => Promise<void>;
@@ -83,6 +86,7 @@ export class ConnectedCalendar {
 			store,
 			connection,
 			device: this.device,
+			queue: deps.queue,
 			engine: () => new CalendarSync({ store, tasks: core.tasks, settings: core.settings, api: new CalDavHttp(login), connection, waiting: this.waiting }),
 			tell: (result, start) => notices.tell(result, start),
 			pullMinutes: () => settings().calendarSyncMinutes,

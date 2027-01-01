@@ -1,6 +1,6 @@
 import { Platform } from "obsidian";
 import { countFirstSync } from "../app/calendarSetup";
-import { EventBus } from "../app/events";
+import { CommandQueue, EventBus } from "../app/events";
 import type { CheckpointSettings } from "../app/settings";
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { randomId } from "../domain/ports";
@@ -32,6 +32,7 @@ export class CalendarHost {
 	constructor(private readonly deps: CalendarHostDeps) {
 		this.ofCalendar = {
 			...deps,
+			queue: new CommandQueue(),
 			changed: () => this.events.emit("changed", undefined),
 			connect: (form) => this.connect(form),
 			change: (settings, gone) => this.change(settings, gone),

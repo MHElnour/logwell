@@ -1,7 +1,7 @@
 import type { CalendarConnection } from "../app/calendarConnection";
 import { sentSoFar } from "../app/calendarSetup";
 import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarChoice, type CalendarSync, type CalendarSyncFailure, type CalendarSyncResult, wasCutOff } from "../app/CalendarSync";
-import { EventBus } from "../app/events";
+import { type CommandQueue, EventBus } from "../app/events";
 import type { AppEvents } from "../app/store";
 import { syncsToCalendar } from "../domain/caldav/event";
 import { clamp } from "../domain/text";
@@ -16,6 +16,8 @@ import { SyncScheduler, type SyncSchedulerDeps, type SyncStatus } from "./syncSc
 export interface CalendarSchedulerDeps extends SyncSchedulerDeps<CalendarSyncResult> {
 	connection: CalendarConnection;
 	device: Pick<LocalStorageCalendarDevice, "get" | "set">;
+	/** Shared by the calendars of the database, which sync one after another. */
+	queue: CommandQueue;
 	/** A new engine for the connection. One that was stopped sends nothing more. */
 	engine(): Pick<CalendarSync, "sync" | "stop">;
 	/** Tells what a sync did, but for the failures that ended it. Whether anything was said. */
@@ -92,9 +94,14 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		return this.deps.device.get() === "on";
 	}
 
-	protected async runSync(): Promise<CalendarSyncResult> {
+	protected runSync(): Promise<CalendarSyncResult> {
+		// One that is stopped while it waits for its turn ends there: its engine sends nothing more.
 		const engine = (this.engine ??= this.deps.engine());
 		const { choice } = this;
+		return this.deps.queue.run(() => this.syncWith(engine, choice));
+	}
+
+	private async syncWith(engine: Pick<CalendarSync, "sync" | "stop">, choice: CalendarChoice | undefined): Promise<CalendarSyncResult> {
 		this.syncStart = { mark: this.deps.store.undoMark(), choice: choice?.kind };
 		try {
 			const result = await engine.sync({ choice, onProgress: (done, total) => this.progressed(done, total) });
@@ -118,9 +125,12 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		this.events.emit("status", this.status());
 	}
 
-	/** Whether a change touched a task that has an event, or had one until then. A reload or replacement may have. */
+	/**
+	 * Whether a change touched a task that has an event, or had one until then. A reload or replacement may have. What the
+	 * sync of another calendar wrote is an edit like any other, unless this one waits for its turn and sends it then.
+	 */
 	protected matters({ label, changes }: AppEvents["changed"]): boolean {
-		if (OWN_LABELS.has(label)) return false;
+		if (this.busy && OWN_LABELS.has(label)) return false;
 		if (changes === undefined) return true;
 		return changes.some(({ c, before, after }) => c === "tasks" && [before, after].some((task) => task !== undefined && syncsToCalendar(task as Task)));
 	}

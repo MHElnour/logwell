@@ -4,7 +4,6 @@ import { isDomainError } from "../domain/errors";
 import { sameJson } from "../domain/text";
 import { type CalendarLink, calendarLinkId, type ID, type Instant, isRecord } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { CommandQueue } from "./events";
 import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalendarWaitingPort, EVENTS_PER_READ, type SettingsPort, STOPS_ALL } from "./ports";
 import type { AppStore } from "./store";
 import type { TaskService } from "./TaskService";
@@ -148,7 +147,6 @@ function isCancelled(event: EventState, zone: string): boolean {
 }
 
 export class CalendarSync {
-	private readonly queue = new CommandQueue();
 	private isStopped = false;
 	/** The last complete list, with the version the calendar had before it was read. In memory only: a restart lists again. */
 	private listed: { version: string | null; etags: ReadonlyMap<string, string> } | null = null;
@@ -163,19 +161,10 @@ export class CalendarSync {
 	constructor(private readonly deps: CalendarSyncDeps) {}
 
 	/**
-	 * Syncs all tasks, after a sync that runs already. A failure is in the result; an error is thrown when the backup
+	 * Syncs all tasks. The caller runs one sync at a time. A failure is in the result; an error is thrown when the backup
 	 * before the first sync cannot be made, and then nothing was changed.
 	 */
-	sync(options: CalendarSyncOptions = {}): Promise<CalendarSyncResult> {
-		return this.queue.run(() => this.run(options));
-	}
-
-	/** The session is closing: the request that is out is finished and its answer stored, and nothing more is sent. */
-	stop(): void {
-		this.isStopped = true;
-	}
-
-	private async run(options: CalendarSyncOptions): Promise<CalendarSyncResult> {
+	async sync(options: CalendarSyncOptions = {}): Promise<CalendarSyncResult> {
 		this.loadWaiting();
 		this.dbId = this.deps.store.storableDbId();
 		const result: CalendarSyncResult = { failures: [], sent: 0, changes: [], notes: new Map(), waiting: [...this.waiting] };
@@ -187,6 +176,11 @@ export class CalendarSync {
 			this.addFailure(result, stop, null);
 		}
 		return result;
+	}
+
+	/** The session is closing: the request that is out is finished and its answer stored, and nothing more is sent. */
+	stop(): void {
+		this.isStopped = true;
 	}
 
 	private async syncInto(result: CalendarSyncResult, { choice, onProgress }: CalendarSyncOptions): Promise<void> {
