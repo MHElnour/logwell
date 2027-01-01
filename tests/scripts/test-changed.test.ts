@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { changedPaths, main, touchesTools } from "../../scripts/test-changed.mjs";
 import { toolTests } from "../../vitest.config";
 
@@ -45,6 +45,21 @@ describe("whether the quick check runs the tool tests", () => {
 
 		expect(files).toContain("tests/scripts/check-duplicates.test.ts");
 		expect(files.filter((file) => !touchesTools([file]))).toEqual([]);
+	});
+});
+
+describe("the environment of the tests", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("#387: loading the test settings removes the repository Git points the run at", async () => {
+		vi.stubEnv("GIT_DIR", join(tmpdir(), "another-repository", ".git"));
+		vi.resetModules();
+
+		await import("../../vitest.config");
+
+		expect(process.env.GIT_DIR).toBeUndefined();
 	});
 });
 

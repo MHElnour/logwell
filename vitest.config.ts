@@ -13,6 +13,10 @@ const timed = [
 // own project: `npm test` and GitHub always run it, `npm run test:changed` only when a file of the tools, the test settings or the packages changed.
 export const toolTests = ["tests/ui/limits-*.test.ts", "tests/scripts/check-duplicates.test.ts"];
 
+// Git points hooks and `git rebase --exec` at their repository with GIT_ variables, which outrank the `cwd` of the
+// tests that commit in throwaway repositories. Removed here, before the workers copy the environment.
+for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+
 export default defineConfig({
 	oxc: {
 		jsx: { runtime: "automatic", importSource: "preact" },
