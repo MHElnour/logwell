@@ -3,8 +3,7 @@ import { h, render } from "preact";
 import type CheckpointPlugin from "../main";
 import { AppRoot, type AppRootHandle } from "../ui/AppRoot";
 import { SectionRelay } from "../ui/sectionRelay";
-import { accentClass } from "../ui/accent";
-import { ACCENTS } from "../app/settings";
+import { applyAccent } from "../ui/accent";
 import { ICON } from "../ui/icons";
 import { InactiveDatabase, Loading } from "../ui/Banners";
 import { routeBoardMove } from "../ui/board/keys";
@@ -73,12 +72,6 @@ export class CheckpointView extends FileView {
 		return this.root;
 	}
 
-	/** The accent class lives on the view container, where the design tokens are declared. */
-	private applyAccent(): void {
-		this.contentEl.removeClasses(ACCENTS.map((a) => `cp-accent-${a}`));
-		this.contentEl.addClass(accentClass(this.plugin.settings));
-	}
-
 	override async onLoadFile(file: TFile): Promise<void> {
 		await super.onLoadFile(file);
 		await this.plugin.ready();
@@ -127,7 +120,8 @@ export class CheckpointView extends FileView {
 		const file = this.file;
 		if (file === null) return;
 		const root = this.rootEl();
-		this.applyAccent();
+		// The accent class lives on the view container, where the design tokens are declared.
+		applyAccent(this.contentEl, this.plugin.settings);
 		const session = this.plugin.session;
 		if (file.path !== this.plugin.settings.activeDatabasePath) {
 			this.unmount();
