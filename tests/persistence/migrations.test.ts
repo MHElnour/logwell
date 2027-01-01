@@ -39,7 +39,7 @@ const withTypedHabits = (text: string): string => {
 	if (!text.includes(OPAQUE_HABIT)) throw new Error("the fixture's habit line changed");
 	return text.replace(OPAQUE_HABIT, TYPED_HABIT);
 };
-/** As the current serializer writes it, with the v9 collection. */
+/** As the current serializer writes one from before v9, with the v9 collection. */
 const atCurrent = (text: string) => withLast(atSchema(text, CURRENT_SCHEMA_VERSION), "calendarLinks");
 
 const GYM = "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8";
@@ -184,12 +184,12 @@ const FROZEN: Frozen[] = [
 	},
 	{
 		version: 9,
-		written: (t) => t,
+		written: (t) => atSchema(t, CURRENT_SCHEMA_VERSION),
 		read: (d) => {
 			// The events of a live task, unknown field kept, and of one in the Trash, whose server gave no version.
 			expect([...d.calendarLinks]).toEqual([
 				[
-					"0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
+					"c-4d1f9a2b7c60:0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
 					{
 						taskId: "0b9f6c1e-6a52-4c39-9a7c-5f2f0f4f8a11",
 						calendar: "c-4d1f9a2b7c60",
@@ -201,11 +201,17 @@ const FROZEN: Frozen[] = [
 					},
 				],
 				[
-					"3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44",
+					"c-4d1f9a2b7c60:3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44",
 					{ taskId: "3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44", calendar: "c-4d1f9a2b7c60", event: "logwell-3e2c9f41-9d85-4f6c-ad0f-8c5c3c7dbd44.ics", etag: null, base: {}, modifiedAt: "2026-10-07T07:58:00.000Z" },
 				],
 			]);
 		},
+	},
+	{
+		version: 10,
+		written: (t) => t,
+		// One task has an event in two calendars.
+		read: (d) => expect([...d.calendarLinks.values()].map(({ calendar, etag }) => [calendar, etag])).toEqual([["c-4d1f9a2b7c60", '"5f2a-61c0"'], ["c-4d1f9a2b7c60", null], ["c-7e3b5a8c1d24", '"v7"']]),
 	},
 ];
 
@@ -289,7 +295,7 @@ describe("opening an older file", () => {
 		const h = harness(newer);
 		await h.store.open();
 		expect(h.store.readOnlyState).toEqual({ reason: "newer-schema", version: CURRENT_SCHEMA_VERSION + 1 });
-		expect(h.store.data.calendarLinks.size).toBe(2);
+		expect(h.store.data.calendarLinks.size).toBe(3);
 		await h.store.close();
 		expect(h.dbText()).toBe(newer);
 		expect(h.fs.writes).toEqual([]);
@@ -303,10 +309,11 @@ describe("a database of a released version", () => {
 		...[1, 2, 3, 4, 5, 6, 7].map((version) => ({ name: `schema ${version}`, text: frozenText(version) })),
 		{ name: "schema 8 of 0.6.0", text: frozenText(8) },
 		{ name: "schema 8 of 0.7.0", text: named(frozenText(8)) },
+		{ name: "schema 9 of 0.8.0", text: named(frozenText(9)) },
 	];
 	const ROOT = SNAPSHOTS.replace("/snapshots", "");
 
-	it.each(RELEASED)("$name: an edit writes it as schema 9, with every record and every backup as it was, and a backup restores", async ({ text }) => {
+	it.each(RELEASED)("$name: an edit writes it as schema 10, with every record and every backup as it was, and a backup restores", async ({ text }) => {
 		const h = harness(text);
 		h.clock.set(NOW);
 		const before = loadWithIssues(text, NOW).data;
@@ -321,17 +328,19 @@ describe("a database of a released version", () => {
 		h.addTask(makeTask("new"));
 		await h.saveNow();
 		expect(h.dbText()).toContain(`"schemaVersion":${CURRENT_SCHEMA_VERSION},`);
-		expect(h.dbText()).toContain('"calendarLinks":[]');
+		expect(h.dbText()).toContain('"calendarLinks":[');
 		const after = loadWithIssues(h.dbText(), NOW);
 		expect(after.issues).toEqual([]);
 		expect(collectionsOf(after.data)).toEqual({ ...collectionsOf(before), tasks: new Map([...before.tasks, ["new", makeTask("new")]]) });
 		expect(backups.map(([path]) => [path, h.fs.files.get(path)])).toEqual(backups);
 		expect(h.events.filter((e) => e.type === "conflict" || e.type === "lost-revision" || e.type === "read-only")).toEqual([]);
 		await h.store.restoreSnapshot(snapshot);
-		expect(collectionsOf(h.store.data)).toEqual(collectionsOf(before));
+		// A restored calendar link knows its event, and nothing of what it said.
+		const calendarLinks = new Map([...before.calendarLinks].map(([id, link]) => [id, { ...link, etag: null, base: {} }]));
+		expect(collectionsOf(h.store.data)).toEqual({ ...collectionsOf(before), calendarLinks });
 	});
 
-	it.each(RELEASED)("$name: the first opening writes it as schema 9 after one backup of the old text, and tells it once; the next one, on another day, changes nothing", async ({ text }) => {
+	it.each(RELEASED)("$name: the first opening writes it as schema 10 after one backup of the old text, and tells it once; the next one, on another day, changes nothing", async ({ text }) => {
 		const h = harness(text);
 		h.clock.set(NOW);
 		await h.store.open();
@@ -339,10 +348,10 @@ describe("a database of a released version", () => {
 		const body = (t: string) => t.slice(t.indexOf("\n"));
 		const { data, leftOut } = loadWithIssues(text, NOW);
 		expect(body(upgraded)).toBe(body(serializeDb(data)));
-		expect(upgraded).toContain('"schemaVersion":9,');
+		expect(upgraded).toContain('"schemaVersion":10,');
 		const backups = () => [...h.fs.files].filter(([p]) => p.includes("/pre-")).map(([p, content]) => [p.includes("/pre-migration-"), content]);
 		expect(backups()).toEqual([[true, text]]);
-		expect(h.events.filter((e) => e.type !== "saved")).toEqual([{ type: "migrated", from: Number(/"schemaVersion":(\d)/u.exec(text)![1]), to: 9, leftOut }, { type: "loaded", cause: "open" }]);
+		expect(h.events.filter((e) => e.type !== "saved")).toEqual([{ type: "migrated", from: Number(/"schemaVersion":(\d)/u.exec(text)![1]), to: 10, leftOut }, { type: "loaded", cause: "open" }]);
 		await h.store.close();
 		h.events.length = 0;
 		h.clock.set("2026-12-24T10:00:00.000Z");
@@ -370,7 +379,7 @@ describe("a database of a released version", () => {
 		full.restore();
 		h.store = h.newStore();
 		await h.store.open();
-		expect(h.events.filter((e) => e.type === "migrated")).toMatchObject([{ type: "migrated", from: 8, to: 9 }]);
+		expect(h.events.filter((e) => e.type === "migrated")).toMatchObject([{ type: "migrated", from: 8, to: 10 }]);
 		expect(load(h.dbText()).tasks.size).toBe(load(text).tasks.size);
 	});
 
@@ -389,7 +398,7 @@ describe("a database of a released version", () => {
 		full.restore();
 		await h.saveNow();
 		expect(collectionsOf(load(h.dbText()))).toEqual(shown);
-		expect(h.events.filter((e) => e.type === "migrated")).toMatchObject([{ from: 8, to: 9 }]);
+		expect(h.events.filter((e) => e.type === "migrated")).toMatchObject([{ from: 8, to: 10 }]);
 	});
 
 	it("schema 8 of 0.7.0: when the upgraded file is cut short, the upgraded tasks are recovered and written", async () => {
@@ -409,13 +418,13 @@ describe("a database of a released version", () => {
 	});
 });
 
-// The steps that change records. The header-only steps (3 to 4, 5 to 6 and 7 to 8) are proved by the fixtures' byte round
+// The steps that change records. The header-only steps (3 to 4, 5 to 6, 7 to 8 and 9 to 10) are proved by the fixtures' byte round
 // trips above.
 
 describe("the migration steps", () => {
 	it("there is one step from every version to the next, up to the current one", () => {
-		expect(CURRENT_SCHEMA_VERSION).toBe(9);
-		expect(MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect(CURRENT_SCHEMA_VERSION).toBe(10);
+		expect(MIGRATIONS.map((m) => m.from)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 	});
 
 	describe("v1 to v2", () => {
@@ -647,6 +656,7 @@ describe("the migration steps", () => {
 	it.each([
 		["#13: a build of schema 7 finds a schema 8 file newer, so it opens it read-only and keeps the moved dates", 7],
 		["a build of schema 8 finds a schema 9 file newer, so it opens it read-only and keeps the calendar links", 8],
+		["a build of schema 9 finds a schema 10 file newer, so it opens it read-only and keeps the links of every calendar", 9],
 	])("%s", (_name, build) => {
 		const parsed = parseDbText(frozenText(build + 1));
 		if (!parsed.ok) throw new Error("fixture unreadable");

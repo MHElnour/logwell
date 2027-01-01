@@ -128,7 +128,7 @@ describe("opening a database", () => {
 		fake.files.set(PATH, frozenText(1));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 1 to 9");
+		expect(upgrades()[0]).toContain("from schema 1 to 10");
 	});
 
 	it("the modify event for the migration's own save does not announce it again", async () => {
@@ -161,7 +161,7 @@ describe("opening a database", () => {
 
 	it("opening a current-schema database shows no upgrade notice", async () => {
 		const fake = fakeApp();
-		fake.files.set(PATH, frozenText(9));
+		fake.files.set(PATH, frozenText(10));
 		await loadPlugin(fake, PATH);
 		expect(upgrades()).toHaveLength(0);
 	});
@@ -175,7 +175,7 @@ describe("opening a database", () => {
 		await plugin.ready();
 		await plugin.setActiveDatabase(PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 3 to 9");
+		expect(upgrades()[0]).toContain("from schema 3 to 10");
 	});
 
 	it("opening a v2 database shows the upgrade notice once", async () => {
@@ -184,13 +184,13 @@ describe("opening a database", () => {
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.setActiveDatabase(PATH);
 		expect(upgrades()).toHaveLength(1);
-		expect(upgrades()[0]).toContain("from schema 2 to 9");
+		expect(upgrades()[0]).toContain("from schema 2 to 10");
 	});
 
 	it("#104: two sections with one name: opening says so on each open and leaves the file as it is", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		// Week 2 renamed to Week 1 in the same list, as a merge or another device can leave it.
-		const text = frozenText(9).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
+		const text = frozenText(10).replace('"name":"Week 2","nameKey":"week 2"', '"name":"Week 1","nameKey":"week 1"');
 		const fake = fakeApp();
 		fake.files.set(PATH, text);
 		const plugin = await loadPlugin(fake, PATH);
@@ -212,8 +212,8 @@ describe("opening a database", () => {
 			await loadPlugin(fake, PATH);
 		}
 		expect(upgrades()).toEqual([
-			"The database was upgraded from schema 7 to 9. A backup was taken first.",
-			"The database was upgraded from schema 8 to 9. A backup was taken first. Only the backup still has: 1 link to a note of a day that was not completed. 2 coming dates of repeating tasks that were moved on their own.",
+			"The database was upgraded from schema 7 to 10. A backup was taken first.",
+			"The database was upgraded from schema 8 to 10. A backup was taken first. Only the backup still has: 1 link to a note of a day that was not completed. 2 coming dates of repeating tasks that were moved on their own.",
 		]);
 	});
 
@@ -233,13 +233,13 @@ describe("opening a database", () => {
 		expect(fake.files.get(PATH)).not.toContain('"title":"Pay rent","categoryId":"inbox","status":"open"');
 	});
 
-	it("an untouched current-schema (v9) database is not rewritten", async () => {
+	it("an untouched current-schema (v10) database is not rewritten", async () => {
 		vi.setSystemTime(FIXTURE_WRITTEN_AT);
 		const fake = fakeApp();
-		fake.files.set(PATH, frozenText(9));
+		fake.files.set(PATH, frozenText(10));
 		const plugin = await loadPlugin(fake, PATH);
 		await plugin.session!.store.flush();
-		expect(fake.files.get(PATH)).toBe(frozenText(9));
+		expect(fake.files.get(PATH)).toBe(frozenText(10));
 	});
 });
 

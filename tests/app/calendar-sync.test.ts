@@ -5,9 +5,10 @@ import { newEvent } from "../../src/domain/caldav/event";
 import type { DateSpec, ID, Task } from "../../src/domain/types";
 import { CalDavError, type CalDavErrorKind, EVENTS_PER_READ } from "../../src/app/ports";
 import { edited, unmarked } from "../domain/caldav-fixtures";
-import { at, BACKUP_ROOT, DB_PATH, day, interceptWrite, makeCalendarLink, makeTask, timed } from "../persistence/fixtures";
+import { at, BACKUP_ROOT, DB_PATH, day, interceptWrite, makeTask, timed } from "../persistence/fixtures";
 import { type CalendarHarness, calendarHarness, CONNECTION, type Fault, ZONE } from "./calendar-harness";
 import { type AppHarness, loadFile, makeReadOnly, makeWritable, otherDevice } from "./harness";
+import { seededRandom } from "./task-index-seed";
 
 // One sync of the tasks with a calendar (#37). What is decided for one task is tested in caldav-decision.test.ts; here
 // the whole engine runs, with a database and a server, and both sides are looked at afterwards.
@@ -25,22 +26,23 @@ const REPEATS = { freq: "daily", interval: 1, weekdays: null, monthly: null, aft
 const QUIET = { failures: [], sent: 0, changes: [], waiting: [] };
 const expectQuiet = async (c: CalendarHarness): Promise<void> => {
 	const { state } = c.h.app.store;
-	const from = c.server.requests.length;
-	const result = await c.sync();
-	expect(result).toMatchObject(QUIET);
-	expect(result.notes.size).toBe(0);
-	expect(c.server.writes(from)).toEqual([]);
+	for (const [n, server] of c.servers.entries()) {
+		const from = server.requests.length;
+		const result = await c.sync({}, n);
+		expect(result).toMatchObject(QUIET);
+		expect(result.notes.size).toBe(0);
+		expect(server.writes(from)).toEqual([]);
+	}
 	expect(c.h.app.store.state).toBe(state);
 };
 const noteOf = (result: CalendarSyncResult, id: ID = "bank") => result.notes.get(id);
 const names = (result: CalendarSyncResult): string[] => result.changes.flatMap((c) => c.taskIds);
 const kinds = (result: CalendarSyncResult): string[] => result.failures.map((f) => f.kind);
 
-/** Both sides say the same of these tasks. */
-async function agreed(tasks: readonly Task[] = [BANK, RENT], server?: "radicale" | "nextcloud"): Promise<CalendarHarness> {
-	const c = await calendarHarness({ tasks, ...(server === undefined ? {} : { server }) });
-	const result = await c.sync();
-	expect(result.failures).toEqual([]);
+/** Logwell and every calendar say the same of these tasks. */
+async function agreed(tasks: readonly Task[] = [BANK, RENT], server?: "radicale" | "nextcloud", calendars = 1): Promise<CalendarHarness> {
+	const c = await calendarHarness({ tasks, calendars, ...(server === undefined ? {} : { server }) });
+	for (const n of c.servers.keys()) expect((await c.sync({}, n)).failures).toEqual([]);
 	await expectQuiet(c);
 	return c;
 }
@@ -199,47 +201,34 @@ describe("a task with a link", () => {
 
 });
 
-describe("links of an earlier connection", () => {
-	const foreign = (id: ID) => makeCalendarLink(id, { calendar: "c-0", event: eventName(id), etag: "e1", base: {} });
-	/** Five wait for a choice, the first of them with a link of an earlier connection. */
-	async function mixed(): Promise<CalendarHarness> {
-		const c = await agreed(some(9));
-		for (const id of ["t0", "t1", "t2", "t3", "t4"]) c.server.remove(eventName(id));
-		expect((await c.sync()).waiting).toHaveLength(5);
-		c.h.setCalendarLinks([...c.h.app.store.state.calendarLinks.values()].map((link) => (link.taskId === "t0" ? foreign("t0") : link)));
-		return c;
-	}
-
-	it("go in one command without Undo, with the waiting for a choice, and their tasks sync like any without a link", async () => {
-		const c = await mixed();
-		const { store } = c.h.app;
-		const labels: string[] = [];
-		store.bus.on("changed", ({ label }) => labels.push(label));
-		const mark = store.undoMark();
-		const result = await c.sync();
-		expect(labels[0]).toBe("Forget calendar links");
-		expect(store.undoMark()).toBe(mark);
-		expect(result.waiting).toEqual(["t1", "t2", "t3", "t4"]);
-		c.expectAgreed("t0");
-		await expect(c.sync()).resolves.toMatchObject({ sent: 0, waiting: ["t1", "t2", "t3", "t4"] });
-	});
-
-	it("a task that waited for a choice about the calendar before is not held back when its event cannot be read", async () => {
-		const c = await mixed();
-		c.server.put(eventName("t0"), newEvent(c.task("t0"), "logwell-t0", "2026-10-01T09:00:00.000Z"));
-		cannotRead(c, ["t0"], "server");
-		expect((await c.sync()).waiting).not.toContain("t0");
-	});
-
-	it.each<[string, (c: CalendarHarness) => void]>([
-		["is not there", (c) => void (c.server.exists = false)],
-		["cannot be reached", (c) => c.server.failNext(1, "offline")],
-	])("stay while the calendar %s", async (_name, arrange) => {
-		const c = await mixed();
-		const { state } = c.h.app.store;
-		arrange(c);
-		expect((await c.sync()).failures).toHaveLength(1);
-		expect(c.h.app.store.state).toBe(state);
+describe("a task with an event in each of two calendars", () => {
+	const AT_12 = at("2026-10-07", "12:00");
+	const moveSecond = (c: CalendarHarness) => c.servers[1]!.edit(bank, { start: AT_12, end: at("2026-10-07", "12:45") });
+	it.each<[string, (c: CalendarHarness) => void, order: number[], scheduled: DateSpec | null, told: object[], failed: string[]]>([
+		["moved in one: the other one follows", moveTo15, [0, 1], AT_15, [], []],
+		["moved differently in both: the one synced first wins, and the other date is told", (c) => (moveTo15(c), moveSecond(c)), [0, 1], AT_15, [{ lost: { scheduled: AT_12 } }], []],
+		["deleted in one: its date is cleared, and the other event goes", (c) => c.server.remove(bank), [0, 1], null, [{ cleared: true }], []],
+		["deleted in one, then moved in the other: the event goes, and the date is told", (c) => (c.server.remove(bank), moveSecond(c)), [0, 1], null, [{ cleared: true }, { lost: { scheduled: AT_12 } }], []],
+		["moved in one, then deleted in the other: the event comes back", (c) => (c.server.remove(bank), moveSecond(c)), [1, 0], AT_12, [{ putBack: true }], []],
+		["moved in one while the other cannot be reached: it follows later", (c) => (c.server.failNext(1, "offline"), moveSecond(c)), [0, 1], AT_12, [], ["network"]],
+	])("%s", async (_name, act, order, scheduled, told, failed) => {
+		const c = await agreed([BANK, RENT], undefined, 2);
+		act(c);
+		const results: CalendarSyncResult[] = [];
+		for (const n of order) results.push(await c.sync({}, n));
+		expect(results.flatMap(({ notes }) => [...notes.values()])).toEqual(told);
+		expect(results.flatMap(kinds)).toEqual(failed);
+		expect(c.task("bank").scheduled).toEqual(scheduled);
+		c.server.clearFaults();
+		for (const n of [0, 1]) expect((await c.sync({}, n)).failures).toEqual([]);
+		expect(c.task("bank").scheduled).toEqual(scheduled);
+		for (const n of [0, 1]) {
+			if (scheduled === null) expect([c.event("bank", n), c.link("bank", n)]).toEqual([null, undefined]);
+			else c.expectAgreed("bank", n);
+			c.expectAgreed("rent", n);
+			c.servers[n]!.expectForeignUntouched();
+		}
+		await expectQuiet(c);
 	});
 });
 
@@ -549,16 +538,23 @@ describe("the task as it is when it counts", () => {
 
 describe("Undo", () => {
 	it("of a pulled change sends the old value back, and it is not taken in again", async () => {
-		const c = await agreed();
+		const c = await agreed([BANK, RENT], undefined, 2);
 		moveTo15(c);
+		const mark = c.h.app.store.undoMark();
 		await c.sync();
-		await c.h.app.store.undo();
+		const undo = c.h.app.store.undoFor(mark, CALENDAR_SYNC_LABEL);
+		await c.sync({}, 1);
+		expect(c.event("bank", 1)?.start).toEqual(AT_15);
+		await expect(undo()).resolves.toBe(true);
 		expect(c.task("bank").scheduled).toEqual(AT_10);
-		const result = await c.sync();
-		expect(result.changes).toEqual([]);
-		expect(result.notes.size).toBe(0);
-		expect(c.event("bank")?.start).toEqual(AT_10);
-		c.expectAgreed("bank");
+		for (const n of [0, 1]) {
+			const result = await c.sync({}, n);
+			expect(result).toMatchObject({ failures: [], changes: [] });
+			expect(result.notes.size).toBe(0);
+			expect(c.event("bank", n)?.start).toEqual(AT_10);
+			c.expectAgreed("bank", n);
+		}
+		await expectQuiet(c);
 	});
 
 	it.each<[string, (c: CalendarHarness) => void]>([
@@ -1266,6 +1262,29 @@ describe("over time", () => {
 		await c.sync();
 		expect(c.task("bank")).toMatchObject({ title: "Call Sam", scheduled: AT_15 });
 		c.expectAgreed("bank");
+	});
+
+	it("random edits on every side come to rest, also when one server writes the events in its own way", async () => {
+		for (let seed = 1; seed <= 60; seed++) {
+			const random = seededRandom(seed);
+			const c = await agreed([BANK, RENT], undefined, 2);
+			c.servers[1]!.onTaken = ({ names: [name = ""] }) => {
+				const event = c.servers[1]!.events.get(name);
+				if (event !== undefined) c.servers[1]!.put(name, unmarked(event.text));
+			};
+			for (let step = 1; step <= 20; step++) {
+				const id = random() < 0.5 ? "bank" : "rent";
+				const start = at("2026-10-10", `10:${10 + step}`);
+				const n = random() < 0.5 ? 0 : 1;
+				const act = random();
+				if (act < 0.4) expect((await c.sync({}, n)).failures).toEqual([]);
+				else if (act < 0.6) await c.h.app.tasks.update(id, random() < 0.5 ? { title: `Task ${step}` } : { scheduled: start });
+				else c.servers[n]!.edit(eventName(id), random() < 0.5 ? { title: `Event ${step}` } : { start, end: at("2026-10-10", `11:${10 + step}`) });
+			}
+			for (const n of [0, 1, 0, 1]) expect((await c.sync({}, n)).failures).toEqual([]);
+			for (const id of ["bank", "rent"]) for (const n of [0, 1]) c.expectAgreed(id, n);
+			await expectQuiet(c);
+		}
 	});
 
 	it("a time in UTC is taken in the zone of the task, and for a day in the display zone", async () => {

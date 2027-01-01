@@ -1,5 +1,5 @@
 import type { CalendarLink, Category, Checkin, FocusSession, Habit, Instant, OpaqueRecord, Section, SyncLink, Tag, Task, TrashEntry } from "../domain/types";
-import { INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
+import { calendarLinkId, INBOX_ID, INBOX_NAME, isRecord, syncLinkId } from "../domain/types";
 
 // The `.cpbase` data model. One JSON document with a header
 // and one array per collection. In memory each collection is a Map by ID. What only files before v9 hold is in
@@ -22,8 +22,10 @@ export const DB_EXTENSION = "cpbase";
  * v9 adds `calendarLinks`, and a repeating task is a normal task with a `Task.repeat`, its completed days tasks of their own
  * (`Task.repeatOf`): `Task.recurrence`, `occurrenceRecords` and `occurrenceOverrides` are read from older files only. A
  * schema 8 device opens it read-only instead of writing the file back without them.
+ * v10 allows a calendar link per connected calendar for one task, so a schema 9 device opens it read-only instead of
+ * keeping one of them.
  */
-export const CURRENT_SCHEMA_VERSION = 9;
+export const CURRENT_SCHEMA_VERSION = 10;
 export const HISTORY_LIMIT = 50;
 /**
  * The `dbId` the store holds for a damaged database it never knew (no readable
@@ -245,11 +247,11 @@ export const COLLECTION_SPECS: Readonly<Record<CollectionName, CollectionSpec>> 
 		defaults: { ttProjectId: null, etag: null, base: {}, noteBySync: false, lastPulledAt: null, pendingDelete: false, mode: "sync" },
 		idOf: (r) => syncLinkId(r.kind as SyncLink["kind"], String(r.logwellId)),
 	},
-	// Added in v9.
+	// Added in v9. Keyed `calendar:taskId` since v10; the key is derived, not stored.
 	calendarLinks: {
 		keyOrder: ["taskId", "calendar", "event", "etag", "base", "sent", "modifiedAt"],
 		defaults: { etag: null, base: {} },
-		idOf: byField("taskId"),
+		idOf: (r) => calendarLinkId(String(r.calendar), String(r.taskId)),
 	},
 };
 

@@ -334,7 +334,10 @@ function readOldTask(collection: CollectionName, o: Obj, key: string, issues: st
 	return { ...task, deadline: recurrence === null ? task.deadline : null, sectionId: readSectionId(o, issues), recurrence };
 }
 
-/** The format of a file up to schema 8 once its migrations ran, and of the log of its edits. Every other record is read as today. */
+/**
+ * The format of a file up to schema 9 once its migrations ran, and of the log of its edits. Every other record is read as
+ * today; those versions kept a calendar link under its task alone.
+ */
 export const OLD_FORMAT: FileFormat<OldDbData> = {
 	collections: [...COLLECTIONS, "occurrenceRecords", "occurrenceOverrides"],
 	readRecord(collection, value, key, issues) {
@@ -345,6 +348,7 @@ export const OLD_FORMAT: FileFormat<OldDbData> = {
 		return CURRENT_FORMAT.readRecord(collection, value, key, issues);
 	},
 	idOf(collection, record) {
+		if (collection === "calendarLinks") return String((record as Obj).taskId);
 		if (collection !== "occurrenceRecords" && collection !== "occurrenceOverrides") return recordId(collection, record);
 		const { taskId, occurrenceDate } = record as Obj;
 		return occurrenceRecordId(String(taskId), String(occurrenceDate));

@@ -726,8 +726,9 @@ export function validateDb<D extends DbData>(raw: Obj, now: string, format: File
 			const id = format.idOf(name, record);
 			if (target.has(id)) {
 				if (name !== "calendarLinks") throw new CollectionError(name, id, "duplicate ID");
-				issues.push(`A task (${id}) had two calendar links; the newer one was kept.`);
-				if ((record as CalendarLink).modifiedAt <= (target.get(id) as CalendarLink).modifiedAt) return;
+				const { taskId, modifiedAt } = record as CalendarLink;
+				issues.push(`A task (${taskId}) had two calendar links; the newer one was kept.`);
+				if (modifiedAt <= (target.get(id) as CalendarLink).modifiedAt) return;
 			}
 			target.set(id, record);
 		});

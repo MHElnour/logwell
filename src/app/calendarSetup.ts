@@ -1,5 +1,5 @@
 import { syncsToCalendar } from "../domain/caldav/event";
-import type { CalendarLink, ID, Task } from "../domain/types";
+import { calendarLinkId, type ID, type Task } from "../domain/types";
 import type { DbData } from "../persistence/schema";
 import type { AppStore } from "./store";
 
@@ -29,11 +29,11 @@ export function sentSoFar({ tasks, calendarLinks }: Pick<DbData, "tasks" | "cale
 	let total = 0;
 	for (const task of tasks.values()) {
 		if (!syncsToCalendar(task)) continue;
-		const link = calendarLinks.get(task.id);
+		const link = calendarLinks.get(calendarLinkId(connection, task.id));
 		// Finished tasks are not sent, but one that has an event keeps it.
 		if (link === undefined && task.status !== "open") continue;
 		total++;
-		if (link?.calendar === connection && link.sent === undefined) sent++;
+		if (link !== undefined && link.sent === undefined) sent++;
 	}
 	return { sent, total };
 }
@@ -45,12 +45,12 @@ export function countLinked({ calendarLinks }: Pick<DbData, "calendarLinks">, co
 	return count;
 }
 
-/** Forgets which event belongs to which task, for the links `isGone` picks. The tasks and the events stay. Not undoable. */
-export function removeCalendarLinks(store: AppStore, isGone: (link: CalendarLink) => boolean): Promise<void> {
+/** Forgets which event belongs to which task in the calendar of this connection. The tasks and the events stay. Not undoable. */
+export function removeCalendarLinks(store: AppStore, connection: ID): Promise<void> {
 	return store.run(
 		"Forget calendar links",
 		(tx) => {
-			for (const link of tx.base.calendarLinks.values()) if (isGone(link)) tx.remove("calendarLinks", link.taskId);
+			for (const [id, link] of tx.base.calendarLinks) if (link.calendar === connection) tx.remove("calendarLinks", id);
 		},
 		{ undoable: false },
 	);

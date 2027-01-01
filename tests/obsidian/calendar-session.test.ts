@@ -130,12 +130,13 @@ async function disconnect(calendar: ConnectedCalendar): Promise<void> {
 	await done;
 }
 
-/** `calendar` and `links` are as a sync leaves them: every task with a date has one event, and Logwell knows it. */
+/** As a sync leaves it: every task with a date has one event, and Logwell knows it. */
 function expectAllSent(plugin: CheckpointPlugin, server: FakeCalendar): void {
 	const { tasks, calendarLinks } = stateOf(plugin);
 	const dated = [...tasks.values()].filter((task) => task.scheduled !== null);
 	expect([...server.events.keys()].filter((name) => /^logwell-(?!of-)/u.test(name)).sort()).toEqual(dated.map(({ id }) => eventName(id)).sort());
-	expect([...calendarLinks.values()].map((link) => link.calendar)).toEqual(dated.map(() => plugin.settings.calendarConnection!.id));
+	const own = [...calendarLinks.values()].filter((link) => link.calendar === plugin.settings.calendarConnection!.id);
+	expect(own.map(({ taskId }) => taskId).sort()).toEqual(dated.map(({ id }) => id).sort());
 }
 
 /** The settings file came from another device, with these changes. */
@@ -336,7 +337,7 @@ describe("disconnecting", () => {
 		shown.notices.length = 0;
 		await replace(plugin, calendar);
 		expect(texts()).toEqual(["The database cannot be written.", ...told]);
-		expect(stateOf(plugin).calendarLinks.size).toBe(2);
+		expect(stateOf(plugin).calendarLinks.size).toBe(4);
 		expectAllSent(plugin, server);
 	});
 

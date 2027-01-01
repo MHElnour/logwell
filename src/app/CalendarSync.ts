@@ -2,9 +2,8 @@ import { type CalendarAction, type CalendarDecision, decide, eventName, type Eve
 import { type EventPatch, readEvent, syncedValues } from "../domain/caldav/event";
 import { isDomainError } from "../domain/errors";
 import { sameJson } from "../domain/text";
-import { type CalendarLink, type ID, type Instant, isRecord } from "../domain/types";
+import { type CalendarLink, calendarLinkId, type ID, type Instant, isRecord } from "../domain/types";
 import type { DbData } from "../persistence/schema";
-import { removeCalendarLinks } from "./calendarSetup";
 import { CommandQueue } from "./events";
 import { type CalDavApi, CalDavError, type CalDavErrorKind, type CalendarWaitingPort, EVENTS_PER_READ, type SettingsPort, STOPS_ALL } from "./ports";
 import type { AppStore } from "./store";
@@ -136,10 +135,6 @@ function isDecided(item: Item): item is DecidedItem {
 	return item.action.kind !== "read";
 }
 
-function isCurrent({ taskId, task, link }: Pick<Item, "taskId" | "task" | "link">, state: DbData): boolean {
-	return (state.tasks.get(taskId) ?? null) === task && (state.calendarLinks.get(taskId) ?? null) === link;
-}
-
 /** The task ids this device stored; none when the value cannot be read. */
 function readWaiting(stored: unknown): ID[] {
 	const ids: unknown = isRecord(stored) && stored.v === 1 ? stored.taskIds : null;
@@ -196,7 +191,6 @@ export class CalendarSync {
 
 	private async syncInto(result: CalendarSyncResult, { choice, onProgress }: CalendarSyncOptions): Promise<void> {
 		const etags = await this.list();
-		await this.forgetOtherLinks();
 		const items = await this.compare(etags);
 		await this.read(result, items.filter((item) => !isDecided(item)), items);
 		await this.backUpOnce(items);
@@ -242,18 +236,14 @@ export class CalendarSync {
 		return this.listed.etags;
 	}
 
-	/**
-	 * The links of an earlier connection say nothing of this calendar, and their tasks would never sync: a restored backup
-	 * has them, and another database when the calendar was connected again. They and the waiting for a choice go.
-	 */
-	private async forgetOtherLinks(): Promise<void> {
-		const { store, connection } = this.deps;
-		const isOther = ({ calendar }: CalendarLink): boolean => calendar !== connection.id;
-		const others = new Set([...store.state.calendarLinks.values()].filter(isOther).map(({ taskId }) => taskId));
-		if (others.size === 0) return;
-		this.assertRunning();
-		this.saveWaiting([...this.waiting].filter((taskId) => !others.has(taskId)));
-		await removeCalendarLinks(store, isOther);
+	/** The key of a task's link with this calendar. Links of other connections are left alone. */
+	private linkId(taskId: ID): string {
+		return calendarLinkId(this.deps.connection.id, taskId);
+	}
+
+	/** Whether the task and its link are still those the decision was made on. */
+	private isCurrent({ taskId, task, link }: Pick<Item, "taskId" | "task" | "link">, state: DbData): boolean {
+		return (state.tasks.get(taskId) ?? null) === task && (state.calendarLinks.get(this.linkId(taskId)) ?? null) === link;
 	}
 
 	/**
@@ -270,14 +260,14 @@ export class CalendarSync {
 			if (item.link !== null || item.action.kind !== "nothing") items.push(item);
 		};
 		for (const task of state.tasks.values()) {
-			if (task.scheduled === null && !state.calendarLinks.has(task.id)) continue;
+			if (task.scheduled === null && !state.calendarLinks.has(this.linkId(task.id))) continue;
 			add(task.id);
 			if (performance.now() - drawnAt < BUSY_MS) continue;
 			if (typeof window !== "undefined") await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 			drawnAt = performance.now();
 		}
 		// The links that are left name the events of tasks in the Trash or gone.
-		for (const taskId of state.calendarLinks.keys()) if (!state.tasks.has(taskId)) add(taskId);
+		for (const { calendar, taskId } of state.calendarLinks.values()) if (calendar === this.deps.connection.id && !state.tasks.has(taskId)) add(taskId);
 		return items;
 	}
 
@@ -286,13 +276,13 @@ export class CalendarSync {
 	 * say what the task says, so its date is cleared, or nothing, so Logwell wins and the event comes back.
 	 */
 	private look(state: DbData, taskId: ID, event: EventState, choice?: CalendarChoice["kind"]): Item {
-		const { store, settings, connection } = this.deps;
+		const { store, settings } = this.deps;
 		const task = state.tasks.get(taskId) ?? null;
-		const link = state.calendarLinks.get(taskId) ?? null;
+		const link = state.calendarLinks.get(this.linkId(taskId)) ?? null;
 		const item = { taskId, task, link, event };
 		const base = choice === "clear" && task !== null ? syncedValues(task) : {};
 		const known = link === null || choice === undefined ? link : this.linkTo(taskId, { etag: null, base }, link.modifiedAt);
-		return { ...item, action: decide({ ...item, link: known, connection: connection.id, zone: settings.zone(), now: store.now() }) };
+		return { ...item, action: decide({ ...item, link: known, zone: settings.zone(), now: store.now() }) };
 	}
 
 	/** Asks the server for the events of `unread` and decides again, in place in `items`. One it cannot give stays undecided. */
@@ -373,7 +363,7 @@ export class CalendarSync {
 			(tx) => {
 				this.assertRunning();
 				const done = { taskIds: [] as ID[], notes: [] as [ID, CalendarTaskNote][], outgoing: [] as Outgoing[] };
-				const now = items.map((item) => (isCurrent(item, tx.base) ? item : this.look(tx.base, item.taskId, item.event)));
+				const now = items.map((item) => (this.isCurrent(item, tx.base) ? item : this.look(tx.base, item.taskId, item.event)));
 				for (const item of choose(now)) this.apply(tx, item, done);
 				return done;
 			},
@@ -389,7 +379,7 @@ export class CalendarSync {
 	}
 
 	private apply(tx: Tx, { taskId, link: before, event, action }: DecidedItem, done: { taskIds: ID[]; notes: [ID, CalendarTaskNote][]; outgoing: Outgoing[] }): void {
-		if (action.kind === "nothing" || action.kind === "skip") return;
+		if (action.kind === "nothing") return;
 		if (action.kind === "leave") {
 			done.notes.push([taskId, { left: action.reason }]);
 			return;
@@ -419,7 +409,7 @@ export class CalendarSync {
 
 	private putLink(tx: Tx, taskId: ID, known: LinkToStore | null): CalendarLink | null {
 		if (known !== null) return tx.put("calendarLinks", this.linkTo(taskId, known, tx.now));
-		tx.remove("calendarLinks", taskId);
+		tx.remove("calendarLinks", this.linkId(taskId));
 		return null;
 	}
 
@@ -443,7 +433,7 @@ export class CalendarSync {
 			for (const out of outgoing) {
 				// From here to the request there is no await, so it is the task as it is when the request starts.
 				this.assertRunning();
-				if (!isCurrent(out, this.deps.store.state)) {
+				if (!this.isCurrent(out, this.deps.store.state)) {
 					again.push(out);
 					continue;
 				}
@@ -519,7 +509,7 @@ export class CalendarSync {
 				CALENDAR_LINKS_LABEL,
 				(tx) => {
 					// By its content: a reload from outside makes new records of the same links.
-					for (const { taskId, link, next } of answers) if (sameJson(tx.get("calendarLinks", taskId), link)) this.putLink(tx, taskId, next);
+					for (const { taskId, link, next } of answers) if (sameJson(tx.get("calendarLinks", this.linkId(taskId)), link)) this.putLink(tx, taskId, next);
 				},
 				{ undoable: false },
 			);

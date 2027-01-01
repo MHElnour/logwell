@@ -557,7 +557,7 @@ describe("#37: a command that keeps its calendar links out of the Undo", () => {
 				},
 				options,
 			);
-		const now = () => [store.state.tasks.get("t1")?.title, store.state.calendarLinks.get("t1")?.etag];
+		const now = () => [store.state.tasks.get("t1")?.title, store.state.calendarLinks.get("c-1:t1")?.etag];
 		return { h, store, writeLink, pull, now };
 	}
 
@@ -570,7 +570,7 @@ describe("#37: a command that keeps its calendar links out of the Undo", () => {
 		expect(told).toEqual([["tasks", "calendarLinks"]]);
 		expect(parseJournal(h.fs.files.get(JOURNAL_PATH)!).at(-1)!.ops).toEqual([
 			{ c: "tasks", id: "t1", v: expect.objectContaining({ title: PULLED }) as unknown },
-			{ c: "calendarLinks", id: "t1", v: link("e2") },
+			{ c: "calendarLinks", id: "c-1:t1", v: link("e2") },
 		]);
 	});
 

@@ -98,6 +98,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		describe: "add calendar links",
 		migrate: (raw) => ("calendarLinks" in raw ? { ...raw } : { ...raw, calendarLinks: [] }),
 	},
+	{
+		// v9 to v10 changes no record. The step exists for the header alone: a schema 9 device keeps one calendar link per
+		// task, so it must open a database that can hold several read-only.
+		from: 9,
+		describe: "calendar links of several calendars (header only)",
+		migrate: (raw) => ({ ...raw }),
+	},
 ];
 
 export type MigrationPlan =

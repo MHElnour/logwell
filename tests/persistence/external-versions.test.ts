@@ -166,12 +166,12 @@ describe("a file from an older schema arriving externally", () => {
 	});
 });
 
-describe("a schema 8 file arriving while memory is at schema 9", () => {
+describe("a schema 8 file arriving while memory is at schema 10", () => {
 	const LINK = makeCalendarLink("t1");
 	const unlinked = (d: DbData): DbData => ({ ...d, calendarLinks: new Map() });
 
 	/** A saved database that held `LINK` (and holds `now` at the end), with the text of the file from before it. */
-	async function atSchema9(now = [LINK]): Promise<{ h: Harness; before: string }> {
+	async function atSchema10(now = [LINK]): Promise<{ h: Harness; before: string }> {
 		const h = harness();
 		await h.store.open();
 		h.addTask(makeTask("t1"));
@@ -201,19 +201,19 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 	];
 
 	it.each([...LACKS_OURS.map(([name, file]) => [name, "nothing unsaved", file, false] as const), ...[...NAMES_OURS, ...LACKS_OURS].map(([name, file]) => [name, "an unsaved edit", file, true] as const)])("%s, with %s: the links are kept in a conflict copy and the file is taken and upgraded", async (name, _edit, file, pending) => {
-		const { h, before } = await atSchema9();
+		const { h, before } = await atSchema10();
 		const text = asSchema8(file(h.dbText(), before));
 		if (pending) h.addTask(makeTask("unsaved"));
 		const copies = await arrive(h, text);
 		expect(copies).toHaveLength(1);
 		const copy = load(copies[0]!);
 		expect([...copy.calendarLinks.values()]).toEqual([LINK]);
-		expect(copy.meta.schemaVersion).toBe(9);
+		expect(copy.meta.schemaVersion).toBe(10);
 		expect(copy.tasks.has("unsaved")).toBe(pending);
 		expect(h.store.data.meta.baseRevision).toBe(load(text).meta.revision);
 		expect(h.store.data.calendarLinks.size).toBe(0);
 		expect(h.store.readOnlyState).toBeNull();
-		expect(h.events.filter((e) => e.type === "migrated" || e.type === "repaired")).toEqual([{ type: "migrated", from: 8, to: 9, leftOut: [] }]);
+		expect(h.events.filter((e) => e.type === "migrated" || e.type === "repaired")).toEqual([{ type: "migrated", from: 8, to: 10, leftOut: [] }]);
 		expect(load(h.dbText())).toEqual(h.store.data);
 		// The copy was announced: the next open does not report the same version as lost.
 		await h.newStore().open();
@@ -222,13 +222,13 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 	});
 
 	it("takes a descendant with no conflict copy when no link is left", async () => {
-		const { h } = await atSchema9([]);
+		const { h } = await atSchema10([]);
 		expect(await arrive(h, asSchema8(descendant(h.dbText(), unlinked, "r-remote")))).toEqual([]);
-		expect(h.store.data.meta).toMatchObject({ baseRevision: "r-remote", schemaVersion: 9 });
+		expect(h.store.data.meta).toMatchObject({ baseRevision: "r-remote", schemaVersion: 10 });
 	});
 
 	it("keeps the links of the state that was open when a damaged file came between", async () => {
-		const { h, before } = await atSchema9();
+		const { h, before } = await atSchema10();
 		await arrive(h, h.dbText().slice(0, 200));
 		expect(h.store.readOnlyState?.reason).toBe("damaged");
 		const copies = await arrive(h, asSchema8(before));
@@ -237,7 +237,7 @@ describe("a schema 8 file arriving while memory is at schema 9", () => {
 	});
 
 	it("is taken and writable when it replaces a newer file that was shown read-only", async () => {
-		const h = harness(atSchema(frozenText(9), 10));
+		const h = harness(atSchema(frozenText(10), 11));
 		await h.store.open();
 		expect(await arrive(h, frozenText(8))).toEqual([]);
 		expect(h.store.readOnlyState).toBeNull();

@@ -42,8 +42,8 @@ describe("the links of a connection", () => {
 		const { store } = await setup();
 		const tasks = [...store.state.tasks.values()];
 		const mark = store.undoMark();
-		await removeCalendarLinks(store, (link) => link.calendar === "c-1");
-		expect([...store.state.calendarLinks.keys()]).toEqual(["c"]);
+		await removeCalendarLinks(store, "c-1");
+		expect([...store.state.calendarLinks.keys()]).toEqual(["c-old:c"]);
 		expect([...store.state.tasks.values()]).toEqual(tasks);
 		expect(store.undoMark()).toBe(mark);
 	});
@@ -53,7 +53,7 @@ describe("the links of a connection", () => {
 		await h.saveNow();
 		await makeReadOnly(h);
 		const before = store.state.calendarLinks.size;
-		await expectDomainError(removeCalendarLinks(store, () => true), "ReadOnly");
+		await expectDomainError(removeCalendarLinks(store, "c-1"), "ReadOnly");
 		expect(store.state.calendarLinks.size).toBe(before);
 	});
 });

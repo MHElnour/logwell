@@ -122,7 +122,7 @@ export class ConnectedCalendar {
 		this.device.set("off");
 		const dbId = store.storableDbId();
 		if (dbId !== null) this.waiting.save(dbId, null);
-		await removeCalendarLinks(store, (link) => link.calendar === this.connection.id);
+		await removeCalendarLinks(store, this.connection.id);
 	}
 
 	// -- what the user does ----------------------------------------------------------------------------------------
