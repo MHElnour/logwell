@@ -10,7 +10,7 @@ import { TaskList } from "../../src/ui/TaskList";
 import { makeReadOnly } from "../app/harness";
 import type { QuickAddPreset } from "../../src/ui/host";
 import { LINGER_MS } from "../../src/ui/useLingering";
-import { type AppMount, click, dragTo, fakeTimers, mountApp, mountNode, pressFocused, pressKey, pressPlain, q, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
+import { type AppMount, click, dragTo, fakeTimers, menuItem, mountApp, mountNode, pressFocused, pressKey, pressPlain, q, quickModel, rect, rowTitles, settle, sidebarItem, taskOf, typeInto, U1Host } from "./app-helpers";
 import { board, cardTitles, columnEl, columnEls, columnTitles, item, modeButton, openBoard, stubBoardRects } from "./board-helpers";
 import { FRIDAY, weeklyFriday } from "./repeat-helpers";
 import { openViewMenu, pickItem } from "./view-menu-helpers";
@@ -391,6 +391,54 @@ describe('"Move to section…"', () => {
 		menuRun(m.host, "No section");
 		await settle();
 		expect(taskOf(m, "A1").sectionId).toBeNull();
+	});
+});
+
+describe('"Move to list…"', () => {
+	const titles = (host: U1Host) => menuItems(host).map((i) => `${i.title}:${i.checked}`);
+	/** Chooses the item in the row menu of the task, as a click there does. */
+	const chooseMoveToList = async (m: AppMount, t: Task) => {
+		menuItem(taskMenu(m.host, t, "2026-10-01", () => undefined, document.body), "Move to list…").run();
+		await new Promise((r) => setTimeout(r, 5));
+	};
+
+	it("opens a second menu with the lists in sidebar order, the task's own checked, and moves the task", async () => {
+		const m = await mountApp();
+		await seed(m);
+		const work = await m.h.app.categories.create("Work");
+		await m.h.app.categories.create("Home");
+		m.host.menus.length = 0;
+
+		await chooseMoveToList(m, taskOf(m, "N1"));
+
+		expect(titles(m.host)).toEqual(["Inbox:true", "Work:false", "Home:false"]);
+		menuRun(m.host, "Work");
+		await settle();
+		expect(taskOf(m, "N1").categoryId).toBe(work.id);
+	});
+
+	it("gives a subtask a notice and no second menu", async () => {
+		const m = await mountApp();
+		await seed(m);
+		const sub = await m.h.app.tasks.create({ title: "Sub", parentId: taskOf(m, "A1").id });
+		m.host.menus.length = 0;
+
+		await chooseMoveToList(m, sub.task);
+
+		expect(m.host.menus).toEqual([]);
+		expect(m.host.messages.at(-1)).toBe("A subtask always stays in its parent's list.");
+	});
+
+	it("takes the place of a second menu that still waits", async () => {
+		const m = await mountApp();
+		await seed(m);
+		m.host.menus.length = 0;
+
+		moveToSection(m.host, taskOf(m, "A1"), document.body);
+		await chooseMoveToList(m, taskOf(m, "A1"));
+
+		expect(m.host.menus).toHaveLength(1);
+		expect(titles(m.host)).toEqual(["Inbox:true"]);
 	});
 });
 

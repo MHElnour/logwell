@@ -29,6 +29,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 - (#282) The description of the Claude Desktop extension now says that it can also change tasks. An installed extension keeps working, so you do not have to install it again.
 - (#344) A short list, such as **List** in the Quick add task window, now opens in the same small card as elsewhere in Logwell instead of your system's dropdown. The same goes for the choice a Quick Add chip asks you to make and for **On the** in a custom monthly repeat.
 - (#344) Linking a note now opens a small card beside the button, in the task details and in Quick Add, instead of Obsidian's search window. It searches note names and shows each note's folder at the right. Typing a folder name no longer finds notes.
+- (#344) **Move to list…** in the row menu now opens a second menu with your lists, the task's own checked, instead of a search window.
 
 ## Fixed
 

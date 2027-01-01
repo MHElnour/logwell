@@ -120,7 +120,7 @@ export function AppRoot(props: { host: UiHost; initialSection: SectionId | "toda
 	const live = useRef({ section, tasksUi, calendarUi, matrixUi, searchUi });
 	live.current = { section, tasksUi, calendarUi, matrixUi, searchUi };
 
-	// A pending "Move to section…" menu must not outlive the view.
+	// A pending "Move to list…" or "Move to section…" menu must not outlive the view.
 	useLayoutEffect(() => cancelRowSubmenu, []);
 
 	// A renamed or deleted tag leaves every section's filter, so no view filters by a tag its menu cannot list.

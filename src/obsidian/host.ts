@@ -1,4 +1,3 @@
-import { categoryText } from "../ui/icons";
 import { Component, Keymap, MarkdownRenderer, Menu, Notice, Platform, TFile, normalizePath, setIcon } from "obsidian";
 import { exportFileName, exportFolderName } from "../app/DataService";
 import type { CheckpointApp } from "../app/App";
@@ -14,7 +13,7 @@ import { CHECKPOINT_VIEW_TYPE, CheckpointView } from "./CheckpointView";
 import { habitDialog } from "./habitDialog";
 import { tagDialog } from "./tagDialog";
 import { showImportPreview } from "./ImportModal";
-import { type PromptField, choose, newListDialog, pick, pickFolder, pickJsonFile, pickListIcon, prompt } from "./modals";
+import { type PromptField, choose, newListDialog, pickFolder, pickJsonFile, pickListIcon, prompt } from "./modals";
 import { accentClass } from "../ui/accent";
 import { showError } from "./notices";
 import { undoNotice } from "./undoNotice";
@@ -132,16 +131,6 @@ export class ViewHost implements UiHost {
 
 	notePaths(): string[] {
 		return notePaths(this.plugin.app);
-	}
-
-	async pickCategory(): Promise<ID | null> {
-		const chosen = await pick(
-			this.plugin.app,
-			this.app.categories.list(),
-			(c) => categoryText(c),
-			"Move to list",
-		);
-		return chosen?.id ?? null;
 	}
 
 	pickIcon(current: string | null): Promise<string | null | undefined> {

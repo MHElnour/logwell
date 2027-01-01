@@ -18,7 +18,7 @@ You can rename Inbox and change its icon and color, but you cannot delete it.
 
 - Add the task from the list's view.
 - Type `@name` in Quick Add, as in `Pay rent friday @Home`. Quick Add never creates a list. If no list has that name, see [Fix an unknown list or note](quick-add.md#fix-an-unknown-list-or-note).
-- Choose **Move to list…** in the row menu.
+- Choose **Move to list…** in the row menu, then a list. The task's own list is checked.
 
 A subtask always stays in its parent's list and section, and moves with its parent.
 

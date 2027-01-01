@@ -5,7 +5,7 @@ import { quadrantOf } from "../domain/queries";
 import { isRepeatingTask } from "../domain/repeatMoves";
 import { type ID, PRIORITIES, type Priority, type Task } from "../domain/types";
 import { PRIORITY_NAME } from "./format";
-import { ICON } from "./icons";
+import { ICON, categoryText } from "./icons";
 import { QUADRANT_LIST } from "./matrix/quadrants";
 import type { MenuItemSpec, MenuSpec, UiHost } from "./host";
 import {
@@ -131,15 +131,6 @@ export async function updateTask(host: UiHost, task: Task, patch: TaskPatch): Pr
 	return outcome === "changed" || outcome === "same";
 }
 
-export async function moveToCategory(host: UiHost, task: Task): Promise<void> {
-	if (task.parentId !== null) {
-		host.notify("A subtask always stays in its parent's list.");
-		return;
-	}
-	const id = await host.pickCategory();
-	if (id !== null) await updateTask(host, task, { categoryId: id });
-}
-
 /** The pending second menu of a row, if any: one at a time, and cancellable when the app goes away. */
 let rowSubmenuTimer: number | null = null;
 
@@ -177,6 +168,22 @@ export function moveToSection(host: UiHost, task: Task, anchor: HTMLElement): vo
 				run: () => void updateTask(host, current, { sectionId: section.id }),
 			})),
 		];
+	});
+}
+
+/** "Move to list…" opens a second menu: the lists in sidebar order, the task's own checked. A subtask gets a notice. */
+export function moveToCategory(host: UiHost, task: Task, anchor: HTMLElement): void {
+	if (task.parentId !== null) {
+		host.notify("A subtask always stays in its parent's list.");
+		return;
+	}
+	showRowSubmenu(host, anchor, () => {
+		const current = host.app.store.state.tasks.get(task.id) ?? task;
+		return host.app.categories.list().map((list) => ({
+			title: categoryText(list),
+			checked: current.categoryId === list.id,
+			run: () => void updateTask(host, current, { categoryId: list.id }),
+		}));
 	});
 }
 
@@ -251,7 +258,7 @@ export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => 
 		"separator",
 		...priorityItems(host, task, (p) => `Priority: ${PRIORITY_NAME[p]}`),
 		"separator",
-		{ title: "Move to list…", icon: "folder-input", disabled: task.parentId !== null, run: () => void moveToCategory(host, task) },
+		{ title: "Move to list…", icon: "folder-input", disabled: task.parentId !== null, run: () => moveToCategory(host, task, anchor) },
 		// Only for a top-level task of a list that has sections (a subtask follows its parent's section).
 		...(task.parentId === null && host.app.sections.inList(task.categoryId).length > 0
 			? [{ title: "Move to section…", icon: "layout-list", run: () => moveToSection(host, task, anchor) }]

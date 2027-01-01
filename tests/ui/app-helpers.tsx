@@ -71,7 +71,6 @@ export class U1Host implements UiHost {
 	readonly menus: MenuSpec[] = [];
 	readonly opened: string[] = [];
 	readonly noteEvents = new EventBus<{ note: string }>();
-	nextCategory: string | null = null;
 	nextIcon: string | null | undefined = undefined;
 	constructor(protected readonly h: AppHarness) {}
 	get app() {
@@ -138,9 +137,6 @@ export class U1Host implements UiHost {
 	}
 	notePaths(): string[] {
 		return [...this.h.notes.files.keys()].filter((path) => path.endsWith(".md")).sort();
-	}
-	async pickCategory() {
-		return this.nextCategory;
 	}
 	async pickIcon() {
 		return this.nextIcon;
