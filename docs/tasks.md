@@ -98,6 +98,8 @@ It is a normal Obsidian panel. Drag it to either side, above or below another pa
 
 A completed or deleted task leaves the panel. **Undo** or restoring it brings it back, unless you pinned or unpinned a task in the meantime. A repeating task stays pinned when you complete it.
 
+The button after the count, **Companion**, chooses who keeps your pinned tasks company: **Stub**, **Acorn**, **Drop**, **Newt** or **None**.
+
 ## Duplicate or delete a task
 
 - To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. A copy of a repeating task keeps its repeat.

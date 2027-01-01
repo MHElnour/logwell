@@ -9435,6 +9435,30 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* == end #385 pinned tasks == */
 
+/* == #385 companion == */
+
+/* The button after the count, and the pictures in its card. */
+.checkpoint-view .cp-pins .cp-pins-head > .cp-group-count {
+	margin-left: auto;
+}
+
+.checkpoint-view .cp-pins .cp-companion-choice {
+	align-self: center;
+	margin: -4px -6px -4px 0;
+}
+
+.checkpoint-view .cp-pins .cp-companion-choice .cp-pop .cp-art {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	overflow: visible;
+	/* Each one is drawn low in its box, under room for what it lifts: raised to stand level with its name. */
+	position: relative;
+	top: -3px;
+}
+
+/* == end #385 companion == */
+
 /* == Issue #6 TickTick sync == */
 
 /* The marker after a synced list's name, and the line under its title. */

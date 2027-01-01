@@ -3,6 +3,7 @@ import { MAX_PINS, pinnedTasks } from "../app/pins";
 import type { ViewGroup } from "../app/views";
 import { flatEntries } from "../domain/queries";
 import type { ID } from "../domain/types";
+import { CompanionButton } from "./companion/CompanionButton";
 import { NO_DATABASE_TEXT } from "./DashboardBlock";
 import { useAppState, useQueryContext } from "./hooks";
 import type { UiHost } from "./host";
@@ -52,6 +53,7 @@ function PinnedList({ host, onOpenTask }: PinnedProps & { host: UiHost }) {
 				<span class="cp-group-count">
 					{open.length} of {MAX_PINS}
 				</span>
+				<CompanionButton host={host} />
 			</div>
 			{entries.length === 0 ? (
 				<p class="cp-pins-empty">{NO_PINS_TEXT}</p>

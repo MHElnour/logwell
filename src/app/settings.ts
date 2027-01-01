@@ -16,6 +16,10 @@ export type Accent = (typeof ACCENTS)[number];
 const SOUND_THEMES = ["chime", "soft", "digital", "none"] as const;
 export type SoundTheme = (typeof SOUND_THEMES)[number];
 
+/** Who visits the panel of pinned tasks; "none" for nobody. */
+export const COMPANIONS = ["stub", "acorn", "drop", "newt", "none"] as const;
+export type Companion = (typeof COMPANIONS)[number];
+
 /** Inclusive whole-number ranges of the focus settings. */
 export const FOCUS_RANGES = {
 	focusRounds: { min: 1, max: 8 },
@@ -68,6 +72,8 @@ export interface CheckpointSettings {
 	calendarSyncMinutes: number;
 	/** The tasks pinned to the panel, in the order they were pinned. */
 	pinnedTasks: readonly Pin[];
+	/** Chosen in the header of that panel. */
+	companion: Companion;
 }
 
 /** The secret id used until the user chooses another one (Obsidian takes lowercase letters, digits and dashes). */
@@ -103,6 +109,7 @@ export const DEFAULT_SETTINGS: CheckpointSettings = {
 	calendars: [],
 	calendarSyncMinutes: 5,
 	pinnedTasks: [],
+	companion: "stub",
 };
 
 export const TRASH_RETENTION_DAYS = 30;
@@ -142,6 +149,7 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	const calendars: unknown[] = Array.isArray(r.calendars) ? r.calendars : [{ ...(r.calendarConnection as object | null), secretId: r.calendarSecretId }];
 	s.calendars = calendars.flatMap((stored) => readConnection(stored) ?? []);
 	s.pinnedTasks = readPins(r.pinnedTasks);
+	if (isOneOf(COMPANIONS, r.companion)) s.companion = r.companion;
 	return s;
 }
 
