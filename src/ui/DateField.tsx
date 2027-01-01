@@ -1,4 +1,5 @@
 import type { Ref } from "preact";
+import type { LocalDate } from "../domain/types";
 import { readDateText } from "../parsing";
 import { Icon, type IconHost, SrOnly } from "./common";
 import type { UiHost } from "./host";
@@ -16,6 +17,14 @@ export function dateReader(host: UiHost, zone: string): ReadDate {
 
 export const NOT_A_DATE_TEXT = "This is not a date.";
 export const DATE_WITHOUT_TIME_TEXT = "This date has no time.";
+
+/** What a text is where only a day can be taken: the day, or why it is none; both null for no text. */
+export function readDay(read: ReadDate, text: string): { day: LocalDate | null; problem: string | null } {
+	if (text.trim() === "") return { day: null, problem: null };
+	const spec = read(text)?.spec;
+	if (spec?.kind === "date") return { day: spec.date, problem: null };
+	return { day: null, problem: spec === undefined ? NOT_A_DATE_TEXT : DATE_WITHOUT_TIME_TEXT };
+}
 
 /** What a line of a date popover says of a wrong text: a red ring shows it, so that nothing moves. `id` is that of the text that says why. */
 export const problemProps = (problem: string | null, id: string) => ({
