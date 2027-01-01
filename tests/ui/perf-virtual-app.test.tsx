@@ -258,9 +258,9 @@ describe("#335: Search with 5,000 results", () => {
 
 	/**
 	 * Tasks 0 to 2,999 are open and the rest completed. Every title starts with "Call", every tenth goes on with "Call the
-	 * bank"; "Call" is also in the names of 20 lists. `filters` is the height of the open filters.
+	 * bank"; "Call" is also in the names of 20 lists. `pills.height` is the height of the filter pills.
 	 */
-	async function mountSearch(query = "call", filters = 200): Promise<AppMount> {
+	async function mountSearch(query = "call", pills = { height: 0 }): Promise<AppMount> {
 		const h = await appHarness();
 		for (let i = 0; i < 20; i++) await h.app.categories.create(`Call ${i}`);
 		seedTasks(h, 5000, (i) => ({
@@ -270,7 +270,7 @@ describe("#335: Search with 5,000 results", () => {
 		}));
 		layout = fakeLayout({
 			viewport: (el) => (el.matches(".cp-main") ? VIEWPORT : undefined),
-			height: (el) => (el.matches(".cp-task-row") ? ROW : el.matches(".cp-search-box > input, .cp-search .cp-group-heading, .cp-search-row, .cp-completed-toggle") ? HEAD : el.matches(".cp-filter-panel") ? filters : undefined),
+			height: (el) => (el.matches(".cp-task-row") ? ROW : el.matches(".cp-search-box > input, .cp-search .cp-group-heading, .cp-search-row, .cp-completed-toggle") ? HEAD : el.matches(".cp-filter-bar") ? pills.height : undefined),
 		});
 		const m = await mountApp({}, { harness: h });
 		await click(q(m.root, '.cp-mode-bar [aria-label="Search"]'));
@@ -331,8 +331,8 @@ describe("#335: Search with 5,000 results", () => {
 	it("Tab goes from the field over the lists to the first result and back, the arrow keys walk on, and the last one reaches Completed", async () => {
 		const m = await mountSearch("call the");
 		field(m).focus();
-		// The controls between the field and the results: the notes checkbox and the filter button.
-		for (let i = 0; i < 3; i++) await pressTab();
+		// The controls between the field and the results: the notes checkbox and the seven filter pills.
+		for (let i = 0; i < 9; i++) await pressTab();
 		expect(focusedIndex()).toBe(0);
 		for (let i = 1; i <= 40; i++) {
 			await pressFocused("ArrowDown");
@@ -342,7 +342,7 @@ describe("#335: Search with 5,000 results", () => {
 		await pressTab(true);
 		expect(focusedIndex()).toBe(390);
 		resultOf(m, 0)!.focus();
-		for (let i = 0; i < 3; i++) await pressTab(true);
+		for (let i = 0; i < 9; i++) await pressTab(true);
 		expect(document.activeElement).toBe(field(m));
 		resultOf(m, 2990)!.focus();
 		await settle();
@@ -366,12 +366,12 @@ describe("#335: Search with 5,000 results", () => {
 		expect(row!.getBoundingClientRect().top).toBe(at);
 	});
 
-	it("closing tall filters draws the results that come up", async () => {
+	it("filter pills that take less room draw the results that come up", async () => {
 		const sizes = fakeResizeObserver();
-		const m = await mountSearch("call the", 2000);
-		await click(q(m.root, '.cp-search [aria-label="Show filters"]'));
+		const pills = { height: 2000 };
+		const m = await mountSearch("call the", pills);
 		await typeInto(field(m), "call th");
-		await click(q(m.root, '.cp-search [aria-label="Hide filters"]'));
+		pills.height = 30;
 		sizes.resize(q(m.root, ".cp-search-box"));
 		await settle();
 		for (let i = 0; i < 9; i++) expect(resultOf(m, i * 10), `result ${i}`).not.toBeNull();

@@ -4,7 +4,7 @@ import { capitalize, pluralWord, wholeNumber } from "../domain/text";
 import { type LocalDate, REPEAT_FREQS, type RepeatEnd, type Weekday, type WeekStart } from "../domain/types";
 import { ChoiceField } from "./ChoiceField";
 import { Icon, IconButton, type IconHost, SrOnly } from "./common";
-import { DATE_WITHOUT_TIME_TEXT, DateField, NOT_A_DATE_TEXT, type ReadDate, typeFromDay } from "./DateField";
+import { DateField, type ReadDate, readDay, typeFromDay } from "./DateField";
 import { fullDate } from "./format";
 import { useUniqueId } from "./hooks";
 import { ICON } from "./icons";
@@ -339,13 +339,11 @@ function EndDate(props: PickerEnv & { titleId: string; date: LocalDate; onBack: 
 	const [text, setText] = useState(date === "" ? "" : fullDate(date));
 	const month = useMonthView(date === "" ? props.anchor : date);
 	const textRef = useRef<HTMLInputElement>(null);
-	const isEmpty = text.trim() === "";
-	const spec = isEmpty ? undefined : props.readDate(text)?.spec;
-	const typed = spec?.kind === "date" ? spec.date : null;
+	const { day: typed, problem } = readDay(props.readDate, text);
 	const type = (value: string) => {
 		setText(value);
-		const read = value.trim() === "" ? undefined : props.readDate(value)?.spec;
-		if (read?.kind === "date") month.show(read.date, false);
+		const { day } = readDay(props.readDate, value);
+		if (day !== null) month.show(day, false);
 	};
 	return (
 		<div class="cp-repeat-custom is-end" onKeyDown={(e) => typeFromDay(e, textRef.current)}>
@@ -355,7 +353,7 @@ function EndDate(props: PickerEnv & { titleId: string; date: LocalDate; onBack: 
 				inputRef={textRef}
 				placeholder="Type a date, such as Mar 31"
 				text={text}
-				problem={isEmpty || typed !== null ? null : spec === undefined ? NOT_A_DATE_TEXT : DATE_WITHOUT_TIME_TEXT}
+				problem={problem}
 				onText={type}
 				onEnter={() => {
 					if (typed !== null) onPick(typed);

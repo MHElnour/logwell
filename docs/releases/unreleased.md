@@ -24,6 +24,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#381) The filters on the **Search** page are now a row of buttons under the search box, and each one opens a small card instead of a system dropdown. **Show filters** is gone, and **Clear** above the search box resets the filters.
 - (#382) The first start makes a **Before upgrade** backup, then upgrades your database once.
 - (#382) Update Logwell on all your devices. A device still on 0.8.0 opens the upgraded database read-only until you do.
 - (#382) Calendar sync notices and windows name the calendar they are about, such as "iCloud calendar".

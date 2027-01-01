@@ -662,6 +662,7 @@ body.is-tablet .checkpoint-view .cp-app {
 .checkpoint-icon-picker .cp-segmented > button::after,
 .cp-root .cp-segmented > button::after,
 .checkpoint-view .cp-bordered-button::after,
+.checkpoint-view .cp-filter-pill-main::after,
 body.is-mobile .checkpoint-icon-picker .cp-color-choice::after,
 body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 .checkpoint-icon-picker .cp-dialog-actions button::after,
@@ -1741,68 +1742,90 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 
 /* -- Filter bar ---------------------------------------------------------------- */
 
-.checkpoint-view .cp-filter-toggle-row {
+/* The filters of Search: pills in a row. Whole pills may go to a second row; nothing wraps inside one. */
+.checkpoint-view .cp-filter-bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-4-2);
+	gap: var(--size-2-3);
 }
 
-.checkpoint-view .cp-filter-panel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-4-2);
-	margin: var(--size-4-1) 0 var(--size-4-3);
-	padding: var(--size-4-3);
+/* Only colors change between off and on, so a pill keeps its width. */
+.checkpoint-view .cp-filter-pill {
+	box-sizing: border-box;
+	max-width: 100%;
+	height: var(--cp-control-h);
 	border: var(--border-width) solid var(--background-modifier-border);
-	border-radius: var(--cp-card-radius);
-	background: var(--cp-surface-elevated);
+	border-radius: 6px;
+	background: var(--cp-surface);
 }
 
-.checkpoint-view .cp-filter-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-1);
-	margin: 0;
-	padding: 0;
-	border: none;
-}
-
-.checkpoint-view .cp-filter-chips legend {
-	margin-bottom: var(--size-4-1);
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
-.checkpoint-view .cp-toggle-chip {
-	height: auto;
-	padding: 2px var(--size-4-2);
-	font-size: var(--font-ui-smaller);
-}
-
-.checkpoint-view .cp-toggle-chip.is-on {
+.checkpoint-view .cp-filter-pill.is-on {
+	border-color: var(--cp-accent-border);
 	background: var(--cp-accent-soft);
 	color: var(--cp-accent-text);
 }
 
-.checkpoint-view .cp-filter-selects {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-3);
+.checkpoint-view .cp-filter-pill:hover {
+	background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
 }
 
-.checkpoint-view .cp-filter-selects label {
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-2-1);
-	font-size: var(--font-ui-smaller);
+.checkpoint-view .cp-filter-pill > .cp-filter-pill-main {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 5px;
+	box-shadow: none;
+	background: none;
+	color: inherit;
+	font-size: 12px;
+	font-weight: var(--font-medium);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.checkpoint-view .cp-filter-pill > .cp-filter-pill-main:focus-visible,
+.checkpoint-view .cp-search-box .cp-filter-clear:focus-visible {
+	outline: 2px solid var(--cp-accent);
+	outline-offset: 1px;
+}
+
+.checkpoint-view .cp-filter-pill-main > .cp-icon {
+	margin-inline-start: 5px;
 	color: var(--text-muted);
 }
 
-.checkpoint-view .cp-inline-select {
+.checkpoint-view .cp-filter-pill-main .cp-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+.checkpoint-view .cp-filter-sort {
+	margin-inline-start: auto;
+}
+
+/* Clear stands just above the search field, at its right end, in the space under the title: it moves nothing. */
+.checkpoint-view .cp-search-box .cp-filter-clear {
+	position: absolute;
+	inset-inline-end: 0;
+	bottom: calc(100% + var(--size-4-1));
 	height: auto;
-	padding: 0 var(--size-4-4) 0 var(--size-4-1);
-	font-size: var(--font-ui-smaller);
+	padding: 0;
+	font-size: var(--font-ui-small);
+	line-height: 16px;
+}
+
+/* The cards: a list as wide as its pill, and no narrower than its options need; Date holds a month. */
+.cp-root .cp-pop.cp-line-pop.cp-filter-pop {
+	width: max(var(--cp-pop-anchor-w, 100%), 220px);
+}
+
+.cp-root .cp-pop.cp-line-pop.cp-filter-date-pop {
+	width: 280px;
 }
 
 /* -- Details pane ------------------------------------------------------------ */
@@ -2204,7 +2227,8 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 	width: max(var(--cp-pop-anchor-w, 100%), 180px);
 }
 
-.cp-root .cp-choice-pop > .cp-pop-body {
+.cp-root .cp-choice-pop > .cp-pop-body,
+.cp-root .cp-filter-list-pop > .cp-pop-body {
 	padding: 5px;
 }
 
@@ -3523,6 +3547,7 @@ body.is-mobile .checkpoint-habit-dialog .cp-habit-icon-button::after,
 }
 
 .checkpoint-view .cp-search-box {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-2);
@@ -3609,10 +3634,12 @@ body.is-mobile .checkpoint-view .cp-search-row {
 
 .checkpoint-view .cp-checkbox-label {
 	display: inline-flex;
+	align-self: flex-start;
 	align-items: center;
 	gap: var(--size-4-1);
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
+	white-space: nowrap;
 }
 
 /* -- Quick add modal ------------------------------------------------------------ */
@@ -3807,15 +3834,6 @@ body.is-mobile .checkpoint-view .cp-search-row {
 
 .checkpoint-view .cp-view-menu-button.is-narrowing {
 	color: var(--cp-accent-text);
-}
-
-/* Filter bar: priority chips take the priority hue, the sort select sits with the other selects. */
-.checkpoint-view .cp-toggle-chip.cp-pri-1.is-on { background: var(--cp-red-soft); color: var(--cp-red-text); }
-.checkpoint-view .cp-toggle-chip.cp-pri-2.is-on { background: var(--cp-yellow-soft); color: var(--cp-yellow-text); }
-.checkpoint-view .cp-toggle-chip.cp-pri-3.is-on { background: var(--cp-blue-soft); color: var(--cp-blue-text); }
-
-.checkpoint-view .cp-filter-priority .cp-toggle-chip {
-	min-height: 28px;
 }
 
 /* Shared form controls for dialogs that carry .checkpoint-icon-picker. */
@@ -4765,9 +4783,12 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 	background: var(--background-modifier-hover);
 }
 
-.cp-root .cp-pop .cp-pri-flag.cp-flag-1 { color: var(--cp-red); }
-.cp-root .cp-pop .cp-pri-flag.cp-flag-2 { color: var(--cp-yellow); }
-.cp-root .cp-pop .cp-pri-flag.cp-flag-3 { color: var(--cp-blue); }
+.cp-root .cp-pop .cp-pri-flag.cp-flag-1,
+.cp-root .cp-pop .cp-opt > .cp-icon.cp-flag-1 { color: var(--cp-red); }
+.cp-root .cp-pop .cp-pri-flag.cp-flag-2,
+.cp-root .cp-pop .cp-opt > .cp-icon.cp-flag-2 { color: var(--cp-yellow); }
+.cp-root .cp-pop .cp-pri-flag.cp-flag-3,
+.cp-root .cp-pop .cp-opt > .cp-icon.cp-flag-3 { color: var(--cp-blue); }
 
 .cp-root .cp-pri-flag svg {
 	width: 16px;

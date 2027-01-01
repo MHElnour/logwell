@@ -373,10 +373,8 @@ describe("the view menu and the Completed group", () => {
 			await click(byLabel(m.root, "Search"));
 			const search = m.root.querySelector<HTMLElement>(".cp-search")!;
 			expect(search.querySelector(".cp-filter-bar")).not.toBeNull();
-			await click(search.querySelector('[aria-label="Show filters"]'));
-			const labels = [...search.querySelectorAll(".cp-filter-panel label > span")].map((s) => s.textContent);
-			expect(labels).toEqual(expect.arrayContaining(["Date", "Status", "Description note", "Sort by"]));
-			expect(search.textContent).toContain("Matrix");
+			const pills = [...search.querySelectorAll(".cp-filter-bar button")].map((b) => b.querySelector("span:not(.cp-sr-only):not(.cp-icon)")!.textContent);
+			expect(pills).toEqual(["Lists", "Date", "Status", "Note", "Priority", "Matrix", "Sort by"]);
 		});
 	});
 });

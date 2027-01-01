@@ -115,13 +115,16 @@ Results come under **Lists**, **Habits** and **Tasks**, and you click a result t
 
 Turn on **Also search description notes** to match linked notes too. Logwell never stores their text. Matches update when you type, when a linked note changes, and when you return to Search.
 
-Click **Show filters** to narrow the results by:
+Under the search box is a row of filters: **Lists**, **Tags**, **Date**, **Status**, **Note**, **Priority** and **Matrix**, with **Sort by** at the end. **Tags** shows once you have a tag. Click one to open its small window, and it stays highlighted while its filter is on.
 
-- **Lists** and **Tags**, where you choose **Any** or **All** of the picked tags.
-- **Date**, up to a **Date range**.
-- **Status**, **Description note**, **Priority** and **Matrix** quadrant.
+- In **Lists**, **Tags**, **Priority** and **Matrix** you can pick several. Click a pick again to remove it.
+- In **Tags**, choose **Any** or **All** of the picked tags.
+- In **Date**, **Date range** takes a **From** day, a **To** day or both.
+- **Note** is about whether a task has a description note.
 
-A task must pass every kind of filter you set. Within **Lists**, **Priority** and **Matrix**, matching one of your picks is enough. **Sort by** picks **Default order** or **Priority**, and **Clear filters** resets the filters and keeps the sort.
+A task must pass every filter you set. Within **Lists**, **Priority** and **Matrix**, matching one of your picks is enough.
+
+**Sort by** picks **Default order** or **Priority**. **Clear**, above the search box, resets the filters and keeps the sort.
 
 For the calendar's and the matrix's own **View options**, see [Calendar](calendar.md) and [Eisenhower matrix](matrix.md).
 

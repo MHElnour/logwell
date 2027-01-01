@@ -7,7 +7,9 @@
 // and the `--cp-*` tokens all keep working. It is then placed with `position: fixed` from its anchor's (the
 // parent element's) box in window coordinates: under it, right-aligned to it, kept 8 px inside the window. Only the
 // window and Obsidian's status bar limit it. One that is to stay in its surface is left-aligned to its anchor where
-// right-aligned it would hang out of the surface's left side. It gets a max height from the space below the anchor and
+// right-aligned it would hang out of the surface's left side. One that opens from the start of its anchor is
+// left-aligned to it, and moves left as far as the page it is on (its main column) asks, never past the page's left
+// side; the window's margins still hold. It gets a max height from the space below the anchor and
 // flips above it when that is clearly roomier. Its body scrolls; the Clear / OK footer stays visible.
 // A popover that may cover its anchor (those of the task details) and fits neither under nor above it is laid over it
 // instead: moved up from its place under it only as far as it must, so that it scrolls only in a window that is too short.
@@ -26,6 +28,11 @@ const POP_MIN_HEIGHT = 160;
 const POP_EDGE = 8;
 /** What a popover can be asked to stay inside, the nearest one: the details pane, the date popover, else the plugin's own container. */
 const SURFACES = ".cp-details-pane, .cp-date-pop, .cp-root";
+/** The main column of a page, which a popover that opens from the start of its anchor stays inside. */
+const PAGE = ".cp-main";
+
+/** Where a popover stands when it is not simply right-aligned to its anchor. */
+export type PopAlign = "in-surface" | "from-start";
 
 interface FitInput {
 	/** The anchor's box, in the same coordinates as the limits. */
@@ -64,13 +71,20 @@ export function fitPopover(i: FitInput): Fit {
 
 /**
  * The popover's left edge: right-aligned to the anchor, or left-aligned to it where `within` is given and right-aligned
- * would start left of the surface; always kept inside the window's 8 px margins.
+ * would start left of the surface. With `fromStart` it is left-aligned to the anchor, moved left where it would pass the
+ * page's right side, and never past the page's left side. Always kept inside the window's 8 px margins.
  */
-export function alignPopover(i: { anchorRight: number; width: number; viewportWidth: number; within?: { surfaceLeft: number; anchorLeft: number } }): number {
-	const max = i.viewportWidth - POP_EDGE - i.width;
+export function alignPopover(i: {
+	anchorRight: number;
+	width: number;
+	viewportWidth: number;
+	within?: { surfaceLeft: number; anchorLeft: number };
+	fromStart?: { anchorLeft: number; pageLeft: number; pageRight: number };
+}): number {
 	const rightAligned = i.anchorRight - i.width;
-	const left = i.within !== undefined && rightAligned < i.within.surfaceLeft ? i.within.anchorLeft : rightAligned;
-	return clamp(left, POP_EDGE, max);
+	let left = i.within !== undefined && rightAligned < i.within.surfaceLeft ? i.within.anchorLeft : rightAligned;
+	if (i.fromStart !== undefined) left = clamp(i.fromStart.anchorLeft, i.fromStart.pageLeft, i.fromStart.pageRight - i.width);
+	return clamp(left, POP_EDGE, i.viewportWidth - POP_EDGE - i.width);
 }
 
 interface Limits {
@@ -116,7 +130,7 @@ function inPlaceLimits(anchor: HTMLElement): Limits {
 }
 
 /** Measures and applies the fit to a popover element inside its anchor. */
-function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean, inSurface: boolean): void {
+function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean, align?: PopAlign): void {
 	const anchor = pop.parentElement;
 	if (anchor === null) return;
 	const layered = pop.hasAttribute("popover");
@@ -144,9 +158,15 @@ function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean, inSur
 	// In the top layer the popover is placed in window coordinates (see the stylesheet's `.cp-pop[popover]`).
 	if (!layered) return;
 	const view = doc.defaultView;
-	const surface = inSurface ? anchor.closest(SURFACES) : null;
+	const viewportWidth = view?.innerWidth ?? a.right;
+	const surface = align === "in-surface" ? anchor.closest(SURFACES) : null;
 	const within = surface === null ? undefined : { surfaceLeft: surface.getBoundingClientRect().left, anchorLeft: a.left };
-	const left = alignPopover({ anchorRight: a.right, width: box.width, viewportWidth: view?.innerWidth ?? a.right, within });
+	let fromStart: { anchorLeft: number; pageLeft: number; pageRight: number } | undefined;
+	if (align === "from-start") {
+		const page = anchor.closest(PAGE)?.getBoundingClientRect();
+		fromStart = { anchorLeft: a.left, pageLeft: page?.left ?? 0, pageRight: page?.right ?? viewportWidth };
+	}
+	const left = alignPopover({ anchorRight: a.right, width: box.width, viewportWidth, within, fromStart });
 	pop.style.setProperty("--cp-pop-left", `${left}px`);
 	pop.style.setProperty("--cp-pop-top", `${a.bottom + distance}px`);
 	pop.style.setProperty("--cp-pop-bottom", `${(view?.innerHeight ?? a.top) - a.top + distance}px`);
@@ -160,7 +180,7 @@ function applyPopoverFit(pop: HTMLElement, gap: number, canCover: boolean, inSur
  * `onAnchorGone` is called (the caller closes the popover). Returns the detach function, which removes the listeners and hides it.
  * Only the element's own document and window are used, so pop-out windows work.
  */
-function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, canCover: boolean, inSurface: boolean): () => void {
+function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, canCover: boolean, align?: PopAlign): () => void {
 	const doc = pop.ownerDocument;
 	const view = doc.defaultView;
 	let layered = false;
@@ -177,7 +197,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, 
 	// Where the anchor was at the last fit: a scroll that did not move it needs no work.
 	const placeOf = (r: DOMRect) => `${r.top},${r.bottom},${r.right}`;
 	let placed = pop.parentElement === null ? "" : placeOf(pop.parentElement.getBoundingClientRect());
-	const onResize = () => applyPopoverFit(pop, gap, canCover, inSurface);
+	const onResize = () => applyPopoverFit(pop, gap, canCover, align);
 	const onScroll = (e: Event) => {
 		// The popover's own body scrolling does not move it.
 		if (pop.contains(e.target as Node)) return;
@@ -194,7 +214,7 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, 
 			onAnchorGone();
 			return;
 		}
-		applyPopoverFit(pop, gap, canCover, inSurface);
+		applyPopoverFit(pop, gap, canCover, align);
 	};
 	view?.addEventListener("resize", onResize);
 	doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -223,17 +243,18 @@ function attachPopover(pop: HTMLElement, onAnchorGone: () => void, gap: number, 
 /**
  * `attachPopover` for a component: attached while `ref` is mounted, and fitted after every render, because a tab or an
  * edit row changes the height. Fitting only touches the element's style, so it cannot cause another render. With
- * `canCover` it is laid over its anchor when it fits neither under nor above it. With `inSurface` it does not hang out
- * of the left side of the surface its anchor is in.
+ * `canCover` it is laid over its anchor when it fits neither under nor above it. With `align` "in-surface" it does not
+ * hang out of the left side of the surface its anchor is in; with "from-start" it opens under the start of its anchor
+ * and stays inside the page's main column.
  */
-export function usePopoverFit(ref: { current: HTMLElement | null }, onAnchorGone: () => void, gap: number = POP_GAP, canCover = false, inSurface = false): void {
+export function usePopoverFit(ref: { current: HTMLElement | null }, onAnchorGone: () => void, gap: number = POP_GAP, canCover = false, align?: PopAlign): void {
 	// Declared first: on open the popover must be in the top layer before it is measured.
 	useLayoutEffect(() => {
 		const el = ref.current;
 		if (el === null) return;
-		return attachPopover(el, onAnchorGone, gap, canCover, inSurface);
+		return attachPopover(el, onAnchorGone, gap, canCover, align);
 	}, []);
 	useLayoutEffect(() => {
-		if (ref.current !== null) applyPopoverFit(ref.current, gap, canCover, inSurface);
+		if (ref.current !== null) applyPopoverFit(ref.current, gap, canCover, align);
 	});
 }

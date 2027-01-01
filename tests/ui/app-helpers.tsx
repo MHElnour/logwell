@@ -690,6 +690,12 @@ export async function choose(field: HTMLButtonElement, label: string): Promise<v
 	await click((await openChoice(field)).find((option) => text(option) === label));
 }
 
+/** The pill of a Search filter ("Lists", "Date", "Sort by"), whose name goes on with its state; `choose` picks in its card. */
+export const filterPill = (root: ParentNode, name: string) =>
+	qa<HTMLButtonElement>(root, ".cp-filter-bar .cp-filter-pill-main").find((pill) => labelledBy(pill)?.startsWith(`${name}, `))!;
+/** The open card of a Search filter, or null. */
+export const filterCard = (root: ParentNode) => root.querySelector<HTMLElement>(".cp-filter-bar [role=dialog]");
+
 /** The line of a date popover of the details that holds the date as text, and the one with the time. */
 export const dateLine = (root: ParentNode) => q<HTMLInputElement>(root, '.cp-date-editor [aria-label="Type a date"]');
 export const timeLine = (root: ParentNode) => q<HTMLInputElement>(root, ".cp-date-time input");

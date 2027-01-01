@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { emptyFilter, existingTagFilter } from "../../src/domain/queries";
 import type { Tag } from "../../src/domain/types";
 import { cal } from "./calendar-helpers";
-import { click, mountApp, settle } from "./app-helpers";
+import { byLabel, choose, filterPill, mountApp, settle } from "./app-helpers";
 import { matrix, openMatrix, titlesIn } from "./matrix-helpers";
 import { checkedOf, openViewMenu, pickItem, viewButton } from "./view-menu-helpers";
 
@@ -68,12 +68,10 @@ describe("a view filter after a tag rename or delete", () => {
 		m.handle.current!.showSection("search");
 		await settle();
 		const search = m.root.querySelector<HTMLElement>(".cp-search")!;
-		await click(search.querySelector('[aria-label="Show filters"]'));
-		await click([...search.querySelectorAll<HTMLButtonElement>(".cp-toggle-chip")].find((b) => b.textContent.includes("Calls")));
-		const clear = () => [...search.querySelectorAll("button")].find((b) => b.textContent === "Clear filters");
-		expect(clear()).toBeDefined();
+		await choose(filterPill(search, "Tags"), "#Calls");
+		expect(byLabel(search, "Clear filters")).not.toBeNull();
 		await m.h.app.tags.edit("calls", { name: "Phone", parentKey: null, color: null });
 		await settle();
-		expect(clear()).toBeUndefined();
+		expect(byLabel(search, "Clear filters")).toBeNull();
 	});
 });

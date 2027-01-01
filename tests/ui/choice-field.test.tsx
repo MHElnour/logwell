@@ -4,6 +4,7 @@
 import { useState } from "preact/hooks";
 import { describe, expect, it } from "vitest";
 import { ChoiceField } from "../../src/ui/ChoiceField";
+import { OptionList } from "../../src/ui/OptionList";
 import { click, labelledBy, mountNode, openChoice, pointer, pressFocused, pressKey, q, qa, settle, text } from "./app-helpers";
 
 const OPTIONS = [
@@ -104,5 +105,80 @@ describe("the field of a short list", () => {
 		field.click();
 		await settle();
 		expect(card()).toBeNull();
+	});
+});
+
+describe("a short list with several picks", () => {
+	const THREE = [...OPTIONS, { id: "home", label: "Home" }];
+
+	async function mountList(start: string[], autoFocus?: boolean) {
+		const picks: string[] = [];
+		function List() {
+			const [value, setValue] = useState(start);
+			return (
+				<div>
+					<span id="lists-label">Lists</span>
+					<OptionList
+						options={THREE}
+						value={value}
+						labelledBy="lists-label"
+						host={{ setIcon: () => undefined }}
+						autoFocus={autoFocus}
+						onPick={(id) => {
+							picks.push(id);
+							setValue(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+						}}
+					/>
+				</div>
+			);
+		}
+		const root = mountNode(<List />);
+		await settle();
+		const options = () => qa<HTMLButtonElement>(root, '[role="option"]');
+		const chosen = () => options().filter((o) => o.getAttribute("aria-selected") === "true").map((o) => text(o));
+		const stops = () => options().filter((o) => o.tabIndex === 0).map((o) => text(o));
+		return { root, picks, options, chosen, stops };
+	}
+
+	it("says that it takes several picks, and each pick ticks or unticks one", async () => {
+		const { root, options, chosen, picks } = await mountList(["work"]);
+		expect(q(root, '[role="listbox"]').getAttribute("aria-multiselectable")).toBe("true");
+		expect(chosen()).toEqual(["Work"]);
+		await click(options()[2]);
+		expect(chosen()).toEqual(["Work", "Home"]);
+		await click(options()[1]);
+		expect(chosen()).toEqual(["Home"]);
+		expect(picks).toEqual(["home", "work"]);
+	});
+
+	it.each([
+		["nothing picked: the first option", [], "Inbox"],
+		["one picked: that one", ["work"], "Work"],
+		["several picked: the first of them in the list", ["home", "work"], "Work"],
+		["a pick that is no option any more: the first option", ["gone"], "Inbox"],
+	])("has one Tab stop, with %s", async (_case, start, stop) => {
+		const { stops } = await mountList(start);
+		expect(stops()).toEqual([stop]);
+	});
+
+	it("opens with the focus on the Tab stop when asked to", async () => {
+		await mountList(["home", "work"], true);
+		expect(text(document.activeElement)).toBe("Work");
+	});
+
+	it("moves the focus with the arrows, Home and End without picking", async () => {
+		const { options, picks } = await mountList([]);
+		options()[0]!.focus();
+		for (const [key, at] of [["ArrowDown", "Work"], ["End", "Home"], ["ArrowUp", "Work"], ["Home", "Inbox"]] as const) {
+			await pressFocused(key);
+			expect(text(document.activeElement)).toBe(at);
+		}
+		expect(picks).toEqual([]);
+	});
+
+	it("a list of one pick does not say it takes several", async () => {
+		const { field } = await mount();
+		const options = await openChoice(field);
+		expect(options[0]!.parentElement!.hasAttribute("aria-multiselectable")).toBe(false);
 	});
 });

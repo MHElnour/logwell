@@ -7,7 +7,7 @@ import { ChoiceField } from "../../src/ui/ChoiceField";
 import { LinePopover } from "../../src/ui/LinePopover";
 import { alignPopover, fitPopover, usePopoverFit } from "../../src/ui/popoverFit";
 import { limitHeldEnter, popoverKeyDown } from "../../src/ui/popoverKeys";
-import { type PopoverLayout, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, flushEffects, keydown, morePop, moreTool, mountNode, mountQuickForm, openChoice, popDay, pressFocused, q, rect, settle, text, unmountAll } from "./app-helpers";
+import { type PopoverLayout, byLabel, click, datePop, dateTool, fakePopoverLayout, fakeResizeObserver, filterPill, flushEffects, keydown, mountApp, morePop, moreTool, mountNode, mountQuickForm, openChoice, popDay, pressFocused, q, rect, settle, text, unmountAll } from "./app-helpers";
 import { css } from "./styles-helpers";
 
 describe("the popover layer", () => {
@@ -278,6 +278,11 @@ describe("the popover layer", () => {
 			["is left-aligned to the anchor when right-aligned would leave its surface", { anchorRight: 334, width: 180, viewportWidth: 1024, within: { surfaceLeft: 233, anchorLeft: 261 } }, 261],
 			["left-aligned, still never ends right of the 8 px margin", { anchorRight: 150, width: 180, viewportWidth: 240, within: { surfaceLeft: 20, anchorLeft: 90 } }, 240 - 8 - 180],
 			["left-aligned, still never starts left of the 8 px margin", { anchorRight: 60, width: 180, viewportWidth: 1200, within: { surfaceLeft: 0, anchorLeft: 2 } }, 8],
+			["from the start, is under the anchor's left edge when it fits in its page", { anchorRight: 373, width: 220, viewportWidth: 1024, fromStart: { anchorLeft: 312, pageLeft: 280, pageRight: 1024 } }, 312],
+			["from the start, moves left only as far as the page's right edge asks", { anchorRight: 992, width: 220, viewportWidth: 1200, fromStart: { anchorLeft: 916, pageLeft: 280, pageRight: 1024 } }, 1024 - 220],
+			["from the start, begins at the page's left edge where the page is narrower than it", { anchorRight: 405, width: 280, viewportWidth: 1024, fromStart: { anchorLeft: 340, pageLeft: 220, pageRight: 420 } }, 220],
+			["from the start, still never starts left of the 8 px margin", { anchorRight: 60, width: 180, viewportWidth: 1200, fromStart: { anchorLeft: 2, pageLeft: 0, pageRight: 600 } }, 8],
+			["from the start, still never ends right of the 8 px margin", { anchorRight: 1260, width: 220, viewportWidth: 1200, fromStart: { anchorLeft: 1200, pageLeft: 900, pageRight: 1400 } }, 1200 - 8 - 220],
 		])("%s", (_name, box, left) => {
 			expect(alignPopover(box)).toBe(left);
 		});
@@ -329,6 +334,24 @@ describe("the popover layer", () => {
 			await settle();
 			expect(prop(q(root, ".cp-line-pop"), "--cp-pop-left")).toBe(`${290 - 180}px`);
 		});
+	});
+
+	it.each([
+		["opens under its pill", 1024, 312],
+		["stays inside the page where its pill is near the right edge", 500, 500 - 220],
+	])("#381: a Search card %s", async (_name, pageRight, left) => {
+		fakePopoverApi();
+		// The page starts where the sidebar ends.
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+			if (this.matches(".cp-filter-pop")) return rect(0, 0, 220, 100);
+			if (this.matches(".cp-main")) return rect(220, 0, pageRight, 700);
+			if (this.matches(".cp-filter-pill")) return rect(312, 238, 373, 268);
+			return rect(0, 0, 1000, 700);
+		});
+		const m = await mountApp();
+		await click(byLabel(m.root, "Search"));
+		await openChoice(filterPill(m.root, "Status"));
+		expect(prop(q(m.root, ".cp-filter-pop"), "--cp-pop-left")).toBe(`${left}px`);
 	});
 
 	describe("#85: following the anchor", () => {
