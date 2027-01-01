@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { Platform, Plugin, type SecretComponent } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CalDavApi } from "../../src/app/ports";
+import type { CalendarConnection } from "../../src/app/calendarConnection";
+import { type CalDavApi, CalDavError } from "../../src/app/ports";
 import { eventName } from "../../src/domain/caldav/decision";
-import type { CheckpointSettings } from "../../src/app/settings";
+import { type CheckpointSettings, sanitizeSettings } from "../../src/app/settings";
 import { DomainError } from "../../src/domain/errors";
 import type { Task } from "../../src/domain/types";
 import type CheckpointPlugin from "../../src/main";
@@ -14,7 +15,7 @@ import { createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { FakeCalendar } from "../app/calendar-harness";
 import { FakeClock } from "../helpers";
-import { day, makeTask, timed } from "../persistence/fixtures";
+import { atSchema, day, makeTask, timed } from "../persistence/fixtures";
 import { dialogButton, dialogs } from "./fake-dialog";
 import { type FakeApp, fakeApp, loadPlugin } from "./fake-vault";
 
@@ -61,6 +62,7 @@ beforeEach(() => {
 	data = null;
 	isDiskFull = false;
 	commands = [];
+	servers = [];
 	shown.notices.length = 0;
 	dialogs.last = null;
 	vi.stubGlobal("createFragment", (build: (f: HTMLElement) => void) => {
@@ -81,9 +83,13 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-/** Every request of the plugin goes to `server`. */
-function serve(server: FakeCalendar): FakeCalendar {
-	for (const m of METHODS) vi.spyOn(CalDavHttp.prototype, m).mockImplementation(((...args: never[]) => (server[m] as (...a: never[]) => unknown)(...args)) as never);
+let servers: { at: string; server: FakeCalendar }[] = [];
+
+/** Every request of the plugin to an address that starts with `at` goes to `server`. */
+function serve(server: FakeCalendar, at = "https://cloud."): FakeCalendar {
+	servers.push({ at, server });
+	const serverOf = (url: string) => servers.find((s) => url.startsWith(s.at))!.server;
+	for (const m of METHODS) vi.spyOn(CalDavHttp.prototype, m).mockImplementation(((...args: [never]) => (serverOf(args[0])[m] as (...a: never[]) => unknown)(...args)) as never);
 	return server;
 }
 
@@ -95,9 +101,11 @@ function vault(tasks: readonly Task[] = TASKS, { isReal = false } = {}) {
 	return { fake, server: isReal ? server : serve(server) };
 }
 
+/** The connection of that calendar. */
+const connectionOf = (plugin: CheckpointPlugin, n = 0) => plugin.settings.calendars[n];
 const hostOf = (plugin: CheckpointPlugin) => plugin.session!.calendar;
-/** The first connected calendar. */
-const calendarOf = (plugin: CheckpointPlugin) => hostOf(plugin).calendars[0]!;
+/** The first connected calendar, or the n-th counted from 0. */
+const calendarOf = (plugin: CheckpointPlugin, n = 0) => hostOf(plugin).calendars[n]!;
 const stateOf = (plugin: CheckpointPlugin) => plugin.session!.app.store.state;
 const texts = () => shown.notices.map(({ text }) => text);
 /** Presses a button of the latest notice that has one with this text. */
@@ -123,6 +131,15 @@ async function connected(tasks?: readonly Task[]) {
 	return { fake, server, plugin, calendar: calendarOf(plugin) };
 }
 
+const SECOND_FORM: CalendarLoginForm = { ...FORM, service: "other", address: "https://calendar.example.org" };
+
+/** Connects one more, on a server of its own. */
+async function connectSecond(plugin: CheckpointPlugin): Promise<FakeCalendar> {
+	const second = serve(new FakeCalendar(new FakeClock(NOW)), SECOND_FORM.address);
+	await connect(plugin, SECOND_FORM);
+	return second;
+}
+
 /** Answers "Disconnect" to the question. */
 async function disconnect(calendar: ConnectedCalendar): Promise<void> {
 	const done = calendar.disconnect();
@@ -131,16 +148,16 @@ async function disconnect(calendar: ConnectedCalendar): Promise<void> {
 }
 
 /** As a sync leaves it: every task with a date has one event, and Logwell knows it. */
-function expectAllSent(plugin: CheckpointPlugin, server: FakeCalendar): void {
+function expectAllSent(plugin: CheckpointPlugin, server: FakeCalendar, n = 0): void {
 	const { tasks, calendarLinks } = stateOf(plugin);
 	const dated = [...tasks.values()].filter((task) => task.scheduled !== null);
 	expect([...server.events.keys()].filter((name) => /^logwell-(?!of-)/u.test(name)).sort()).toEqual(dated.map(({ id }) => eventName(id)).sort());
-	const own = [...calendarLinks.values()].filter((link) => link.calendar === plugin.settings.calendarConnection!.id);
+	const own = [...calendarLinks.values()].filter((link) => link.calendar === connectionOf(plugin, n)!.id);
 	expect(own.map(({ taskId }) => taskId).sort()).toEqual(dated.map(({ id }) => id).sort());
 }
 
 /** The settings file came from another device, with these changes. */
-async function settingsFromElsewhere(plugin: CheckpointPlugin, change: Partial<CheckpointSettings>): Promise<void> {
+async function settingsFromElsewhere(plugin: CheckpointPlugin, change: Record<string, unknown>): Promise<void> {
 	data = { ...(data as object), ...change };
 	await plugin.onExternalSettingsChange();
 }
@@ -187,6 +204,29 @@ describe("a calendar from connecting to an Undo", () => {
 	});
 });
 
+it("#382: with two calendars a change in one reaches the other, and disconnecting one leaves the other as it was", async () => {
+	const { fake, server, plugin } = await connected(errands(7));
+	const second = await connectSecond(plugin);
+	expectAllSent(plugin, server);
+	expectAllSent(plugin, second, 1);
+
+	server.edit(eventName("e0"), { start: timed("2026-10-09T14:00"), end: timed("2026-10-09T14:30") });
+	await hostOf(plugin).syncNow();
+	expect(second.text(eventName("e0"))).toContain("20261009T140000");
+
+	for (const { id } of errands(7)) second.remove(eventName(id));
+	await hostOf(plugin).syncNow();
+	await disconnect(calendarOf(plugin));
+	await plugin.session!.store.flush();
+	const requests = server.requests.length;
+	// As one event alone it would count as deleted by the user; it still waits because it did before.
+	for (const { id } of errands(7).slice(1)) second.put(eventName(id), server.text(eventName(id)));
+	const again = await open(fake);
+	expect(hostOf(again).calendars).toHaveLength(1);
+	expect(calendarOf(again).overview()).toMatchObject({ state: "on", tasks: 7, waiting: 1 });
+	expect(server.requests).toHaveLength(requests);
+});
+
 describe("connecting leaves nothing half done", () => {
 	it("a cancel at the preview", async () => {
 		const { fake, server } = vault();
@@ -194,7 +234,7 @@ describe("connecting leaves nothing half done", () => {
 		const connecting = hostOf(plugin).connect(FORM);
 		await press("Cancel");
 		await connecting;
-		expect(plugin.settings).toMatchObject({ calendarConnection: null, calendarSecretId: "" });
+		expect(plugin.settings.calendars).toEqual([]);
 		expect([hostOf(plugin).calendars, server.requests, texts()]).toEqual([[], [], []]);
 	});
 
@@ -204,7 +244,7 @@ describe("connecting leaves nothing half done", () => {
 		vi.spyOn(console, "error").mockImplementation(() => undefined);
 		isDiskFull = true;
 		await connect(plugin);
-		expect(plugin.settings).toMatchObject({ calendarConnection: null, calendarSecretId: "" });
+		expect(plugin.settings.calendars).toEqual([]);
 		expect([hostOf(plugin).calendars, server.requests, texts()]).toEqual([[], [], ["disk full"]]);
 	});
 
@@ -221,6 +261,19 @@ describe("connecting leaves nothing half done", () => {
 		await connecting;
 	});
 
+	it("a calendar that is connected already", async () => {
+		const { server, plugin } = await connected();
+		const before = plugin.settings.calendars;
+		vi.spyOn(CalDavHttp.prototype, "createCalendar").mockRejectedValue(new CalDavError("refused", "No calendar is made here."));
+		const connecting = hostOf(plugin).connect(FORM);
+		await press("Connect and send");
+		await press(`Errands ${server.url}`);
+		await connecting;
+		expect(texts().at(-1)).toBe("This calendar is already connected.");
+		expect(plugin.settings.calendars).toBe(before);
+		expectAllSent(plugin, server);
+	});
+
 	it("a database that was switched while the preview was open", async () => {
 		const { fake, server } = vault();
 		const plugin = await loadPlugin(fake, "A.cpbase");
@@ -230,7 +283,7 @@ describe("connecting leaves nothing half done", () => {
 		await plugin.openActiveDatabase();
 		dialogButton("Connect and send").click();
 		await connecting;
-		expect(plugin.settings.calendarConnection).toBeNull();
+		expect(plugin.settings.calendars).toEqual([]);
 		expect(server.requests).toEqual([]);
 	});
 });
@@ -265,18 +318,19 @@ describe("disconnecting", () => {
 		const tasks = [...stateOf(plugin).tasks.values()];
 		const requests = server.requests.length;
 		const events = [...server.events.keys()];
-		const first = plugin.settings.calendarConnection!;
+		const first = connectionOf(plugin)!;
 		await disconnect(calendar);
 		expect(server.requests).toHaveLength(requests);
 		expect([...server.events.keys()]).toEqual(events);
 		expect([...stateOf(plugin).tasks.values()]).toEqual(tasks);
 		expect(stateOf(plugin).calendarLinks.size).toBe(0);
-		expect(data).toMatchObject({ calendarConnection: null, calendarSecretId: "" });
+		expect(data).toMatchObject({ calendars: [] });
+		expect(sanitizeSettings({ ...(data as object), calendars: undefined }).calendars).toEqual([]);
 		expect([...fake.local].filter(([key, value]) => key.includes("calendar") && value !== null)).toEqual([]);
 		expect(texts().at(-1)).toBe("Calendar disconnected.");
 
 		await connect(plugin);
-		const second = plugin.settings.calendarConnection!;
+		const second = connectionOf(plugin)!;
 		expect(second.id).not.toBe(first.id);
 		expect(second.calendar).not.toBe(first.calendar);
 		expect(calendarOf(plugin).overview()).toMatchObject({ state: "on", tasks: 2 });
@@ -287,7 +341,7 @@ describe("disconnecting", () => {
 		const waiting = () => fake.local.get("logwell-calendar-waiting-db-a");
 		for (const { id } of errands(7)) server.remove(eventName(id));
 		await calendar.syncNow();
-		expect(waiting()).toMatchObject({ taskIds: errands(7).map(({ id }) => id) });
+		expect([calendar.overview().waiting, waiting()]).toEqual([7, expect.anything()]);
 		await disconnect(calendar);
 		expect(waiting()).toBeNull();
 	});
@@ -305,14 +359,14 @@ describe("disconnecting", () => {
 		const { fake, plugin, calendar } = await connected();
 		vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const device = fake.local.get("logwell-calendar-device-db-a");
-		const { calendarConnection, calendarSecretId } = plugin.settings;
+		const { calendars } = plugin.settings;
 		shown.notices.length = 0;
 		arrange(plugin);
 		const done = calendar.disconnect();
 		await press(answer);
 		await done;
-		expect(plugin.settings).toMatchObject({ calendarConnection, calendarSecretId });
-		expect(data).toMatchObject({ calendarConnection, calendarSecretId });
+		expect(plugin.settings).toMatchObject({ calendars });
+		expect(data).toMatchObject({ calendars });
 		expect(fake.local.get("logwell-calendar-device-db-a")).toBe(device);
 		expect(calendarOf(plugin).overview()).toMatchObject({ state: "on", tasks: 2 });
 		expect(texts()).toEqual(expected);
@@ -345,12 +399,12 @@ describe("disconnecting", () => {
 		const { plugin, calendar } = await connected();
 		const done = calendar.disconnect();
 		await vi.waitFor(() => dialogButton("Disconnect"));
-		const other = { ...plugin.settings.calendarConnection!, id: "made-elsewhere", name: "Work" };
-		await settingsFromElsewhere(plugin, { calendarConnection: other });
+		const other = { ...connectionOf(plugin)!, id: "made-elsewhere", name: "Work" };
+		await settingsFromElsewhere(plugin, { calendars: [other] });
 		shown.notices.length = 0;
 		await press("Disconnect");
 		await done;
-		expect(plugin.settings.calendarConnection).toEqual(other);
+		expect(plugin.settings.calendars).toEqual([other]);
 		expect(texts()).toEqual([]);
 	});
 
@@ -371,8 +425,26 @@ describe("disconnecting", () => {
 		await syncing;
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(server.requests).toHaveLength(requests);
-		expect(plugin.settings.calendarConnection).toBeNull();
+		expect(plugin.settings.calendars).toEqual([]);
 		expect(stateOf(plugin).calendarLinks.size).toBe(0);
+	});
+
+	it("while it waits for the sync of another calendar: it sends nothing", async () => {
+		const { server, plugin } = await connected();
+		const second = await connectSecond(plugin);
+		let release = (): void => undefined;
+		server.onRequest = () => new Promise<void>((resolve) => (release = resolve));
+		const syncing = hostOf(plugin).syncNow();
+		await vi.waitFor(() => expect(hostOf(plugin).calendars.map(({ scheduler }) => scheduler.busy)).toEqual([true, true]));
+		const requests = second.requests.length;
+		await disconnect(calendarOf(plugin, 1));
+		server.onRequest = null;
+		release();
+		await syncing;
+		await hostOf(plugin).idle();
+		expect(second.requests).toHaveLength(requests);
+		expect(stateOf(plugin).calendarLinks.size).toBe(2);
+		expectAllSent(plugin, server);
 	});
 });
 
@@ -409,10 +481,11 @@ describe("links of an earlier connection", () => {
 	});
 });
 
+const LOST = "Calendar sync stopped: the calendar is no longer connected.";
+
 describe("a connection that goes away without Disconnect", () => {
-	const LOST = "Calendar sync stopped: the calendar is no longer connected. Connect it again in the settings.";
 	/** What a version without the calendar sync leaves of the settings. */
-	const gone = { calendarConnection: undefined, calendarSecretId: undefined, calendarSyncMinutes: undefined };
+	const gone = { calendars: undefined, calendarConnection: undefined, calendarSecretId: undefined, calendarSyncMinutes: undefined };
 
 	it.each<[string, (calendar: ConnectedCalendar) => unknown, string[]]>([
 		["the sync was on", () => undefined, [LOST]],
@@ -445,7 +518,8 @@ describe("a connection that goes away without Disconnect", () => {
 describe("a calendar that was deleted on the server", () => {
 	it("is told, and can be made again for all tasks", async () => {
 		const { server, plugin, calendar } = await connected();
-		const before = plugin.settings.calendarConnection!;
+		await connectSecond(plugin);
+		const [before, second] = plugin.settings.calendars as [CalendarConnection, CalendarConnection];
 		server.exists = false;
 		await calendar.syncNow();
 		expect(calendar.overview().problem).toMatchObject({ fix: "connectAgain" });
@@ -454,17 +528,19 @@ describe("a calendar that was deleted on the server", () => {
 		const cancelled = calendar.connectAgain();
 		await press("Cancel");
 		await cancelled;
-		expect(plugin.settings.calendarConnection).toBe(before);
-		expect(stateOf(plugin).calendarLinks.size).toBe(2);
+		expect(connectionOf(plugin)).toBe(before);
+		expect(stateOf(plugin).calendarLinks.size).toBe(4);
 
 		const again = calendar.connectAgain();
 		await press("Connect and send");
 		await again;
 		await hostOf(plugin).idle();
-		const { id, ...rest } = plugin.settings.calendarConnection!;
+		const { id, ...rest } = connectionOf(plugin)!;
 		expect(id).not.toBe(before.id);
 		expect(rest).toMatchObject({ service: before.service, server: before.server, userName: before.userName });
-		expect([...stateOf(plugin).calendarLinks.values()].map((link) => link.calendar)).toEqual([id, id]);
+		expect(connectionOf(plugin, 1)).toEqual(second);
+		expect(stateOf(plugin).calendarLinks.size).toBe(4);
+		expectAllSent(plugin, server);
 		expect(server.events.has(eventName(BANK))).toBe(true);
 		expect(calendarOf(plugin).overview().problem).toBeNull();
 	});
@@ -528,7 +604,7 @@ describe("the password", () => {
 		(dialogs.component as SecretComponent & { changed: (id: string) => void }).changed("another-secret");
 		await press("Use this password");
 		await changing;
-		expect(plugin.settings.calendarSecretId).toBe("another-secret");
+		expect(connectionOf(plugin)!.secretId).toBe("another-secret");
 		expect(calendar.overview().problem).toBeNull();
 	});
 
@@ -586,6 +662,27 @@ describe("the password", () => {
 });
 
 describe("one device syncs", () => {
+	it("the one that did with 0.8.0 still does, and what waits for a choice goes on waiting", async () => {
+		const { fake, server, plugin } = await connected(errands(7));
+		await plugin.session!.close();
+		plugin.session = null;
+		const { calendars, ...others } = data as CheckpointSettings;
+		// It keeps one calendar, which is saved beside the list for it, and drops the list.
+		data = others;
+		fake.files.set("A.cpbase", atSchema(fake.files.get("A.cpbase") as string, 9));
+		fake.local.set("logwell-calendar-device-db-a", { v: 1, connection: calendars[0]!.id, state: "on" });
+		fake.local.set("logwell-calendar-waiting-db-a", { v: 1, taskIds: ["e0"] });
+		server.remove(eventName("e0"));
+		const writes = server.writes().length;
+
+		const updated = await open(fake);
+		expect(updated.settings.calendars).toEqual(calendars);
+		expect(calendarOf(updated).overview()).toMatchObject({ state: "on", tasks: 7, waiting: 1, problem: null });
+		expect(server.writes()).toHaveLength(writes);
+		await disconnect(calendarOf(updated));
+		expect([...fake.local].filter(([key, value]) => key.includes("calendar") && value !== null)).toEqual([]);
+	});
+
 	it("another computer with the same files finds it off, and can be turned on", async () => {
 		const { fake, server, plugin } = await connected();
 		await plugin.session!.store.flush();
@@ -625,7 +722,8 @@ describe("one device syncs", () => {
 
 	it("a calendar connected on another device ends the sync with the one before", async () => {
 		const { server, plugin } = await connected();
-		await settingsFromElsewhere(plugin, { calendarConnection: { ...plugin.settings.calendarConnection!, id: "another-connection" } });
+		await settingsFromElsewhere(plugin, { calendars: [{ ...connectionOf(plugin)!, id: "another-connection" }] });
+		expect(texts().at(-1)).toBe(LOST);
 		const requests = server.requests.length;
 		await hostOf(plugin).syncNow();
 		expect(calendarOf(plugin).overview()).toMatchObject({ state: "off", tasks: 0 });

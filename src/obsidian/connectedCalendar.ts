@@ -33,13 +33,15 @@ export interface CalendarHostDeps {
 }
 
 export interface ConnectedCalendarDeps extends CalendarHostDeps {
+	device: LocalStorageCalendarDevice;
 	/** One sync at a time, whichever calendar it is for. */
 	queue: CommandQueue;
 	/** What `overview` gives may have changed. */
 	changed: () => void;
-	connect: (form: CalendarLoginForm) => Promise<void>;
-	/** Saves the settings without the calendar `gone`, and forgets it. */
-	change: (settings: Pick<CheckpointSettings, "calendarConnection" | "calendarSecretId">, gone: ConnectedCalendar) => Promise<void>;
+	/** Connects a new calendar in place of the one that is gone. */
+	connectAgain: (form: CalendarLoginForm, gone: ConnectedCalendar) => Promise<void>;
+	/** Saves these connections, without that of the calendar `gone`, and forgets it. */
+	change: (calendars: readonly CalendarConnection[], gone: ConnectedCalendar) => Promise<void>;
 }
 
 /** What the settings show of the sync here. */
@@ -59,7 +61,6 @@ export interface CalendarOverview {
 
 export class ConnectedCalendar {
 	readonly scheduler: CalendarScheduler;
-	private readonly device: LocalStorageCalendarDevice;
 	private readonly waiting: LocalStorageCalendarWaiting;
 
 	constructor(
@@ -68,13 +69,12 @@ export class ConnectedCalendar {
 	) {
 		const { app, core, settings, timers } = deps;
 		const { store } = core;
-		const secret = new StoredSecret(app, () => settings().calendarSecretId);
+		const secret = new StoredSecret(app, () => this.secretId());
 		const login = () => {
 			const password = secret.get();
 			return password === null ? null : { userName: connection.userName, password };
 		};
-		this.device = new LocalStorageCalendarDevice(app, () => store.storableDbId(), () => connection.id);
-		this.waiting = new LocalStorageCalendarWaiting(app);
+		this.waiting = new LocalStorageCalendarWaiting(app, connection.id, settings().calendars[0]!.id);
 		const notices = new CalendarNotices({
 			app: core,
 			notify: plainNotice,
@@ -85,7 +85,7 @@ export class ConnectedCalendar {
 		this.scheduler = new CalendarScheduler({
 			store,
 			connection,
-			device: this.device,
+			device: deps.device,
 			queue: deps.queue,
 			engine: () => new CalendarSync({ store, tasks: core.tasks, settings: core.settings, api: new CalDavHttp(login), connection, waiting: this.waiting }),
 			tell: (result, start) => notices.tell(result, start),
@@ -103,12 +103,17 @@ export class ConnectedCalendar {
 		this.scheduler.start();
 	}
 
+	/** As the settings name it now. */
+	private secretId(): string {
+		return this.deps.settings().calendars.find(({ id }) => id === this.connection.id)?.secretId ?? "";
+	}
+
 	/** What the settings show. */
 	overview(): CalendarOverview {
 		const { scheduler, connection } = this;
 		const { problem } = scheduler;
 		const { state } = this.deps.core.store;
-		const position = this.device.get();
+		const position = this.deps.device.get(connection.id);
 		return {
 			state: position,
 			tasks: countLinked(state, connection.id),
@@ -122,8 +127,9 @@ export class ConnectedCalendar {
 
 	/** Forgets what this device and the database keep of it. The tasks and the events stay. */
 	async forget(): Promise<void> {
-		const { store } = this.deps.core;
-		this.device.set("off");
+		const { device, core } = this.deps;
+		const { store } = core;
+		device.set(this.connection.id, "off");
 		const dbId = store.storableDbId();
 		if (dbId !== null) this.waiting.save(dbId, null);
 		await removeCalendarLinks(store, this.connection.id);
@@ -156,7 +162,7 @@ export class ConnectedCalendar {
 	/** Connects again as before, with a new calendar in place of the one that is gone. */
 	async connectAgain(): Promise<void> {
 		const { service, server, userName } = this.connection;
-		await this.deps.connect({ service, address: server, userName, secretId: this.deps.settings().calendarSecretId });
+		await this.deps.connectAgain({ service, address: server, userName, secretId: this.secretId() }, this);
 	}
 
 	/** Asks, then forgets the calendar. No request is made: the calendar and the tasks stay. */
@@ -164,10 +170,11 @@ export class ConnectedCalendar {
 		const { app, settings, change } = this.deps;
 		const { id, name } = this.connection;
 		if (!(await confirmDisconnect(app, name, accentClass(settings())))) return;
-		// Meanwhile another one can have come with the settings of another device.
-		if (settings().calendarConnection?.id !== id) return;
+		const { calendars } = settings();
+		// Meanwhile the settings of another device can have come, without it.
+		if (!calendars.some((connection) => connection.id === id)) return;
 		try {
-			await change({ calendarConnection: null, calendarSecretId: "" }, this);
+			await change(calendars.filter((connection) => connection.id !== id), this);
 			plainNotice("Calendar disconnected.");
 		} catch (err) {
 			showError(err);
@@ -186,10 +193,10 @@ export class ConnectedCalendar {
 
 	async changePassword(): Promise<void> {
 		const { settings, app, saveSettings } = this.deps;
-		const secretId = await pickPassword(app, settings().calendarSecretId, this.connection.service, accentClass(settings()));
+		const secretId = await pickPassword(app, this.secretId(), this.connection.service, accentClass(settings()));
 		if (secretId === null) return;
 		try {
-			await saveSettings({ calendarSecretId: secretId });
+			await saveSettings({ calendars: settings().calendars.map((connection) => (connection.id === this.connection.id ? { ...connection, secretId } : connection)) });
 			await this.syncNow();
 		} catch (err) {
 			showError(err);

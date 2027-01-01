@@ -22,7 +22,7 @@ vi.mock("obsidian", async (importOriginal) => {
 
 const NOW = Date.parse("2026-10-01T10:00:00.000Z");
 const MIN = 60_000;
-const CONNECTION: CalendarConnection = { id: "c-1", service: "nextcloud", server: "https://cloud.example.com/", calendar: "https://cloud.example.com/dav/sam/1b2c/", name: "Logwell", userName: "sam" };
+const CONNECTION: CalendarConnection = { id: "c-1", service: "nextcloud", server: "https://cloud.example.com/", calendar: "https://cloud.example.com/dav/sam/1b2c/", name: "Logwell", userName: "sam", secretId: "logwell-calendar" };
 const SYNCED: CalendarOverview = { state: "on", tasks: 42, sending: null, stoppedAt: null, status: { lastSyncAt: NOW, error: null }, problem: null, waiting: 0 };
 const ago = (ms: number, error: string | null = "x") => ({ lastSyncAt: NOW - ms, error });
 
@@ -58,7 +58,7 @@ function setup({ connection = null, overview = connection === null ? null : SYNC
 	const errors: unknown[] = [];
 	const deps: CalendarSettingsDeps = {
 		app: {} as never,
-		settings: () => ({ ...DEFAULT_SETTINGS, calendarConnection: connection }),
+		settings: () => ({ ...DEFAULT_SETTINGS, calendars: connection === null ? [] : [connection] }),
 		host: () => (hasDatabase ? { ...host, calendars: overview === null ? [] : [host] } : null),
 		form,
 		refresh,

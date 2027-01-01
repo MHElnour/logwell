@@ -67,8 +67,8 @@ export function calendarStatusView({ tasks, sending, stoppedAt, status, problem,
 
 export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinitionItem[] {
 	const { form } = deps;
-	const connection = () => deps.settings().calendarConnection;
-	const isConnected = () => connection() !== null;
+	const connection = () => deps.settings().calendars[0];
+	const isConnected = () => connection() !== undefined;
 	const isNew = () => !isConnected();
 	const calendar = () => deps.host()?.calendars[0];
 	const isOn = () => (calendar()?.overview().state ?? "off") !== "off";
@@ -184,7 +184,7 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 			visible: isConnected,
 			render: (setting: Setting) => {
 				const connected = connection();
-				if (connected === null) return;
+				if (connected === undefined) return;
 				const { name, userName, server } = connected;
 				const service = CALENDAR_SERVICES[connected.service]!;
 				setting

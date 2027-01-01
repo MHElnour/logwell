@@ -365,16 +365,16 @@ Before the first link of a connection the database is backed up (`pre-sync`); wh
 
 The result names the failures, how much was sent, the commands that changed tasks, and what the user has to be told of each task (`CalendarTaskNote`), such as a value of the calendar that lost.
 
-`DbSession` has one `CalendarHost` (`src/obsidian/calendarHost.ts`), which the settings, the command and the notices use. It has a `CalendarScheduler` (`src/obsidian/calendarScheduler.ts`) for the connection in the settings, and none while no calendar is connected or on a phone or tablet, so nothing runs there. The scheduler has one engine until the user stops it; continuing makes a new one. `CalendarNotices` (`src/obsidian/calendarNotices.ts`) says what a sync did.
+`DbSession` has one `CalendarHost` (`src/obsidian/calendarHost.ts`), which the settings, the command and the notices use. It has a `ConnectedCalendar` (`src/obsidian/connectedCalendar.ts`) for each connection in the settings, and none while no calendar is connected or on a phone or tablet, so nothing runs there. Each has a `CalendarScheduler` (`src/obsidian/calendarScheduler.ts`), and they share one queue, so their syncs run one after another. Calendars are never compared with each other: what the sync of one changes in a task is an edit to the others, which they send 5 s later. A scheduler has one engine until the user stops it; continuing makes a new one. `CalendarNotices` (`src/obsidian/calendarNotices.ts`) says what a sync did.
 
 | What is kept | Where |
 | --- | --- |
-| The connection (a random id, the service, the addresses, the user name), the name of the secret, the minutes | Plugin settings (`src/app/calendarConnection.ts`) |
+| The connections (each a random id, the service, the addresses, the user name and the name of the secret), the minutes for all of them | Plugin settings (`src/app/calendarConnection.ts`) |
 | The password | Obsidian's secret storage |
-| Whether this device syncs (`off`, `on`, or `paused` after the first sync was stopped), for one connection id | Local storage per database (`src/obsidian/calendarPorts.ts`) |
-| The tasks that wait for a choice | Local storage per database (same file) |
+| Whether this device syncs (`off`, `on`, or `paused` after the first sync was stopped), per connection id | Local storage per database (`src/obsidian/calendarPorts.ts`) |
+| The tasks that wait for a choice, per connection id | Local storage per database (same file) |
 
-Connecting (`connectFlow` in `src/obsidian/calendarFlow.ts`) asks before it changes anything: it finds the calendars of the user, shows what will be sent, makes the calendar, and only then the host stores the connection. Disconnecting saves the settings first, then turns the switch off and removes the waiting ids and the links; when the settings cannot be saved, everything stays. Neither changes a task or an event. When the settings come from another device without the connection, `CalendarHost.follow` finds the switch of this device still set, turns it off and says once that the sync stopped.
+Connecting (`connectFlow` in `src/obsidian/calendarFlow.ts`) asks before it changes anything: it finds the calendars of the user, shows what will be sent, makes the calendar, and only then the host stores the connection. A calendar that is connected already is refused. Disconnecting saves the settings first, then turns the switch off and removes the waiting ids and the links; when the settings cannot be saved, everything stays. Neither changes a task or an event. When the settings come from another device without a connection, `CalendarHost.follow` finds its switch on this device still set, turns it off and says once that the sync stopped.
 
 ## The AI app connection
 

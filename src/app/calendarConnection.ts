@@ -3,6 +3,11 @@ import { type ID, isRecord } from "../domain/types";
 
 // Which calendar the tasks sync with, as the settings keep it, and the services the settings offer.
 
+/** A secret id as Obsidian allows it: lowercase letters, digits and single dashes. "" means none chosen. */
+export function isSecretId(id: unknown): id is string {
+	return typeof id === "string" && /^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/u.test(id);
+}
+
 /** How to get an app password from a service, step by step. */
 export interface PasswordGuide {
 	steps: readonly string[];
@@ -83,15 +88,17 @@ export interface CalendarConnection {
 	/** What the calendar is called on the server. */
 	name: string;
 	userName: string;
+	/** The id of the secret that holds the password; "" = none. */
+	secretId: string;
 }
 
-/** The stored connection; null when there is none or it is damaged. */
+/** A stored connection; null when it is none or damaged. Its secret is none when the id cannot be one. */
 export function readConnection(raw: unknown): CalendarConnection | null {
 	if (!isRecord(raw)) return null;
 	const { id, service, server, calendar, name, userName } = raw;
 	const texts = [id, service, server, calendar, name, userName];
 	if (!texts.every((text): text is string => typeof text === "string" && text !== "")) return null;
-	const connection = { id, service, server, calendar, name, userName } as CalendarConnection;
+	const connection = { id, service, server, calendar, name, userName, secretId: isSecretId(raw.secretId) ? raw.secretId : "" } as CalendarConnection;
 	const isUsable = Object.keys(CALENDAR_SERVICES).includes(connection.service) && [connection.server, connection.calendar].every((address) => serverAddress(address)?.url === address);
 	return isUsable ? connection : null;
 }

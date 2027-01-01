@@ -60,7 +60,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 
 	/** Turns the sync on for this device and starts one. `isFirst`: its progress is shown. */
 	async turnOn(isFirst: boolean): Promise<void> {
-		this.deps.device.set("on");
+		this.deps.device.set(this.connection.id, "on");
 		this.isFirst = isFirst;
 		this.refresh();
 		await this.syncNow();
@@ -68,7 +68,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 
 	/** Turns it off, or stops the first sync until it is continued. The request that is out is finished. */
 	halt(state: "off" | "paused"): void {
-		this.deps.device.set(state);
+		this.deps.device.set(this.connection.id, state);
 		this.stopEngine();
 		this.refresh();
 	}
@@ -91,7 +91,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 	}
 
 	protected isSetUp(): boolean {
-		return this.deps.device.get() === "on";
+		return this.deps.device.get(this.connection.id) === "on";
 	}
 
 	protected runSync(): Promise<CalendarSyncResult> {

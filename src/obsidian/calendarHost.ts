@@ -1,7 +1,7 @@
 import { Platform } from "obsidian";
+import type { CalendarConnection } from "../app/calendarConnection";
 import { countFirstSync } from "../app/calendarSetup";
 import { CommandQueue, EventBus } from "../app/events";
-import type { CheckpointSettings } from "../app/settings";
 import { DomainError, refuseReadOnly } from "../domain/errors";
 import { randomId } from "../domain/ports";
 import { accentClass } from "../ui/accent";
@@ -13,15 +13,15 @@ import { type CalendarHostDeps, ConnectedCalendar, type ConnectedCalendarDeps } 
 import { StoredSecret } from "./gateways";
 import { actionNotice, plainNotice, showError } from "./notices";
 
-// The calendar of one open database: which one is connected, connecting one and letting go of it. While no calendar is
-// connected, and on phones and tablets, there is none, so nothing runs.
+// The calendars of one open database: which are connected, and connecting one. While no calendar is connected, and on
+// phones and tablets, there is none, so nothing runs.
 
-const CONNECTION_LOST_TEXT = "Calendar sync stopped: the calendar is no longer connected. Connect it again in the settings.";
+const CONNECTION_LOST_TEXT = "Calendar sync stopped: the calendar is no longer connected.";
 
 export class CalendarHost {
 	/** What a calendar shows, or which are connected, may have changed. */
 	readonly events = new EventBus<{ changed: undefined }>();
-	/** The connected calendar, as a list of one; empty while none is, and on phones and tablets, which never sync. */
+	/** The connected calendars, in the order of the settings; none on phones and tablets, which never sync. */
 	calendars: readonly ConnectedCalendar[] = [];
 	private isStarted = false;
 	private isClosed = false;
@@ -32,10 +32,11 @@ export class CalendarHost {
 	constructor(private readonly deps: CalendarHostDeps) {
 		this.ofCalendar = {
 			...deps,
+			device: new LocalStorageCalendarDevice(deps.app, () => deps.core.store.storableDbId()),
 			queue: new CommandQueue(),
 			changed: () => this.events.emit("changed", undefined),
-			connect: (form) => this.connect(form),
-			change: (settings, gone) => this.change(settings, gone),
+			connectAgain: (form, gone) => this.connect(form, gone),
+			change: (calendars, gone) => this.change(calendars, gone),
 		};
 	}
 
@@ -71,9 +72,8 @@ export class CalendarHost {
 	/** The settings changed, here or on another device: the calendars are those they name now. */
 	follow(): void {
 		if (!this.isStarted || this.isClosed) return;
-		const { app, core, settings, openSettings } = this.deps;
-		const { calendarConnection } = settings();
-		const connections = calendarConnection === null || !Platform.isDesktop ? [] : [calendarConnection];
+		const { settings, openSettings } = this.deps;
+		const connections = Platform.isDesktop ? settings().calendars : [];
 		for (const { connection, scheduler } of this.calendars) if (!connections.some(({ id }) => id === connection.id)) scheduler.dispose();
 		this.calendars = connections.map((connection) => {
 			const calendar = this.calendars.find((c) => c.connection.id === connection.id);
@@ -81,24 +81,22 @@ export class CalendarHost {
 			return calendar ?? new ConnectedCalendar(connection, this.ofCalendar);
 		});
 		// "Disconnect" turns the switch off. Here the settings came without a connection from another device.
-		const device = new LocalStorageCalendarDevice(app, () => core.store.storableDbId(), () => null);
-		if (calendarConnection === null && device.isKept()) {
-			device.set("off");
+		if (this.ofCalendar.device.turnOffOthers(settings().calendars.map(({ id }) => id))) {
 			actionNotice(CONNECTION_LOST_TEXT, [{ label: "Open settings", run: () => openSettings() }]);
 		}
 		this.events.emit("changed", undefined);
 	}
 
 	/**
-	 * Saves the settings while `gone`, which they do not name any more, syncs nothing, and forgets it. A stopped engine
+	 * Saves the connections while `gone`, which they do not name any more, syncs nothing, and forgets it. A stopped engine
 	 * writes no link for an answer that comes later.
 	 */
-	private async change(settings: Pick<CheckpointSettings, "calendarConnection" | "calendarSecretId">, gone?: ConnectedCalendar): Promise<void> {
+	private async change(calendars: readonly CalendarConnection[], gone?: ConnectedCalendar): Promise<void> {
 		this.assertWritable();
 		gone?.scheduler.dispose();
 		this.calendars = this.calendars.filter((calendar) => calendar !== gone);
 		try {
-			await this.deps.saveSettings(settings);
+			await this.deps.saveSettings({ calendars });
 			// What stays harms nothing, and the change is saved.
 			await gone?.forget().catch(showError);
 		} finally {
@@ -111,8 +109,8 @@ export class CalendarHost {
 		await Promise.all(this.calendars.map((calendar) => calendar.syncNow()));
 	}
 
-	/** Connects the calendar the form names. A failure and a cancel leave everything as it was. */
-	async connect(form: CalendarLoginForm): Promise<void> {
+	/** Connects the calendar the form names, in place of `gone` if given. A failure and a cancel leave everything as it was. */
+	async connect(form: CalendarLoginForm, gone?: ConnectedCalendar): Promise<void> {
 		if (this.isConnecting || this.isClosed) return;
 		this.isConnecting = true;
 		const { app, core } = this.deps;
@@ -134,9 +132,15 @@ export class CalendarHost {
 				{ ...form, userName },
 			);
 			if (connection === null) return;
-			await this.change({ calendarConnection: connection, calendarSecretId: form.secretId }, this.calendars[0]);
+			const { calendars } = this.deps.settings();
+			const at = calendars.findIndex(({ id }) => id === gone?.connection.id);
+			if (calendars.some(({ calendar }, i) => i !== at && calendar === connection.calendar)) {
+				plainNotice("This calendar is already connected.");
+				return;
+			}
+			await this.change(at === -1 ? [...calendars, connection] : calendars.map((c, i) => (i === at ? connection : c)), gone);
 			// Nobody waits for the first sync.
-			void this.calendars[0]?.continueFirstSync();
+			void this.calendars.find((calendar) => calendar.connection.id === connection.id)?.continueFirstSync();
 		} catch (err) {
 			showError(err);
 		} finally {

@@ -14,7 +14,7 @@ import { day, makeCalendarLink, makeTask } from "../persistence/fixtures";
 
 const NOW = "2026-10-01T09:59:00.000Z";
 const MIN = 60_000;
-const CONNECTION: CalendarConnection = { id: "c-1", service: "other", server: "https://calendar.example.com/", calendar: "https://calendar.example.com/sam/1b2c/", name: "Logwell", userName: "sam" };
+const CONNECTION: CalendarConnection = { id: "c-1", service: "other", server: "https://calendar.example.com/", calendar: "https://calendar.example.com/sam/1b2c/", name: "Logwell", userName: "sam", secretId: "" };
 const DAY = day("2026-10-02");
 
 const result = (patch: Partial<CalendarSyncResult> = {}): CalendarSyncResult => ({ failures: [], sent: 0, changes: [], notes: new Map(), waiting: [], ...patch });
@@ -48,7 +48,7 @@ async function setup(state: CalendarSwitch = "on") {
 	const notices: string[] = [];
 	const errors: unknown[] = [];
 	const starts: SyncStart[] = [];
-	const device = { state, get: () => device.state, set: (next: CalendarSwitch) => void (device.state = next) };
+	const device = { state, get: () => device.state, set: (_id: string, next: CalendarSwitch) => void (device.state = next) };
 	const tell = vi.fn((_result: CalendarSyncResult, start: SyncStart) => (starts.push(start), false));
 	const queue = new CommandQueue();
 	const scheduler = new CalendarScheduler({
