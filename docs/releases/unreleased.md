@@ -20,9 +20,12 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 ## Added
 
 - (#282) A connected AI app can now change your tasks, with a new access key set to **Read and write**.
+- (#382) Calendar sync works with more than one calendar. Choose **Add calendar…** in the settings. Every connected calendar gets all your scheduled tasks, and a change in one reaches the others.
 
 ## Changed
 
+- (#382) The first start makes a **Before upgrade** backup, then upgrades your database once.
+- (#382) Update Logwell on all your devices. A device still on 0.8.0 opens the upgraded database read-only until you do.
 - (#382) Calendar sync notices and windows name the calendar they are about, such as "iCloud calendar".
 - Logwell is now under the GPL-3.0 license instead of MIT. It stays free and open source, and nothing changes in how you use it.
 - (#282) **New access key** now says that Logwell never sends note text to an AI app. An app that can open files on your computer can still read your notes by itself.

@@ -21,7 +21,7 @@ export class CheckpointSettingTab extends PluginSettingTab {
 		refresh: () => this.refreshDomState(),
 	});
 	/** What the calendar fields hold until "Connect…". Never stored. */
-	private readonly calendarLogin = { ...NEW_CALENDAR_LOGIN };
+	private readonly calendarLogin = { ...NEW_CALENDAR_LOGIN, isOpen: false };
 
 	constructor(
 		app: App,

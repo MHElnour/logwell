@@ -23,11 +23,14 @@ vi.mock("obsidian", async (importOriginal) => {
 const NOW = Date.parse("2026-10-01T10:00:00.000Z");
 const MIN = 60_000;
 const CONNECTION: CalendarConnection = { id: "c-1", service: "nextcloud", server: "https://cloud.example.com/", calendar: "https://cloud.example.com/dav/sam/1b2c/", name: "Logwell", userName: "sam", secretId: "logwell-calendar" };
+const ICLOUD: CalendarConnection = { ...CONNECTION, id: "c-2", service: "icloud", server: "https://caldav.icloud.com/", calendar: "https://caldav.icloud.com/1/2/", userName: "sam@example.com" };
 const SYNCED: CalendarOverview = { state: "on", tasks: 42, sending: null, stoppedAt: null, status: { lastSyncAt: NOW, error: null }, problem: null, waiting: 0 };
 const ago = (ms: number, error: string | null = "x") => ({ lastSyncAt: NOW - ms, error });
 
 const FIRST = ["Service", "Server address", "User name", "Password", "Connect"];
-const CONNECTED = ["Sync with the calendar on this device", "Calendar sync status", "Check the calendar every", "What syncs", "Calendar"];
+/** The rows of one connected calendar, as they read. */
+const OWN = ['Calendar "Logwell"', "Sync with the calendar on this device", "Synced just now · 42 tasks"];
+const SHARED = ["Add another calendar", "Check the calendars every", "What syncs"];
 
 interface Row {
 	name: string;
@@ -37,42 +40,47 @@ interface Row {
 	control?: { key: string; disabled: () => boolean };
 }
 
-function setup({ connection = null, overview = connection === null ? null : SYNCED, hasDatabase = true }: { connection?: CalendarConnection | null; overview?: CalendarOverview | null; hasDatabase?: boolean } = {}) {
-	/** The host and its calendar in one. */
-	const host = {
-		events: new EventBus<{ changed: undefined }>(),
-		shown: overview,
-		overview: () => host.shown!,
-		connect: vi.fn(async () => undefined),
-		disconnect: vi.fn(async () => undefined),
-		setOn: vi.fn(async () => undefined),
-		syncNow: vi.fn(async () => undefined),
-		stopFirstSync: vi.fn(),
-		continueFirstSync: vi.fn(async () => undefined),
-		changePassword: vi.fn(async () => undefined),
-		connectAgain: vi.fn(async () => undefined),
-		review: vi.fn(async () => undefined),
-	};
-	const form = { ...NEW_CALENDAR_LOGIN };
+function setup({ connections = [], hasDatabase = true, overview = SYNCED, running = connections.length }: { connections?: CalendarConnection[]; hasDatabase?: boolean; overview?: CalendarOverview; running?: number } = {}) {
+	const calendars = connections.slice(0, running).map((connection) => {
+		const calendar = {
+			connection,
+			shown: overview,
+			overview: () => calendar.shown,
+			disconnect: vi.fn(async () => undefined),
+			setOn: vi.fn(async () => undefined),
+			syncNow: vi.fn(async () => undefined),
+			stopFirstSync: vi.fn(),
+			continueFirstSync: vi.fn(async () => undefined),
+			changePassword: vi.fn(async () => undefined),
+			connectAgain: vi.fn(async () => undefined),
+			review: vi.fn(async () => undefined),
+		};
+		return calendar;
+	});
+	const host = { events: new EventBus<{ changed: undefined }>(), connect: vi.fn(async () => undefined), calendars };
+	const form = { ...NEW_CALENDAR_LOGIN, isOpen: false };
 	const refresh = vi.fn();
 	const errors: unknown[] = [];
 	const deps: CalendarSettingsDeps = {
 		app: {} as never,
-		settings: () => ({ ...DEFAULT_SETTINGS, calendars: connection === null ? [] : [connection] }),
-		host: () => (hasDatabase ? { ...host, calendars: overview === null ? [] : [host] } : null),
+		settings: () => ({ ...DEFAULT_SETTINGS, calendars: connections }),
+		host: () => (hasDatabase ? host : null),
 		form,
 		refresh,
 		error: (err) => void errors.push(err),
 		now: () => NOW,
 	};
 	const [group] = calendarSettingItems(deps) as unknown as [{ heading: string; visible: () => boolean; items: Row[] }];
-	const rowOf = (name: string) => group.items.find((row) => row.name === name)!;
-	const render = (name: string) => {
+	/** The row of the n-th calendar, counted from 0. */
+	const rowOf = (name: string, n = 0) => group.items.find((row) => row.name === (n === 0 ? name : `${name} (${n + 1})`))!;
+	const draw = (row: Row) => {
 		const setting = new FakeSetting();
-		const cleanup = rowOf(name).render!(setting as never);
+		const cleanup = row.render?.(setting as never);
 		return Object.assign(setting, { cleanup });
 	};
-	return { group, host, form, refresh, errors, rowOf, render, shown: () => group.items.filter((row) => row.visible!()).map((row) => row.name) };
+	const render = (name: string, n = 0) => draw(rowOf(name, n));
+	const shown = () => group.items.filter((row) => row.visible?.() ?? true).map((row) => draw(row).name || row.name);
+	return { group, host, calendars, form, refresh, errors, rowOf, render, shown };
 }
 
 beforeEach(() => void (Platform.isDesktop = true));
@@ -87,31 +95,44 @@ const texts = (root: Element, selector: string) => [...root.querySelectorAll(sel
 
 describe("the group", () => {
 	it("is in the settings tab, on computers only", () => {
-		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" } } as never);
+		const tab = new CheckpointSettingTab({} as never, { manifest: { version: "0.5.0" }, settings: DEFAULT_SETTINGS } as never);
 		const group = (tab.getSettingDefinitions() as unknown as { heading: string; visible: () => boolean }[]).find(({ heading }) => heading.startsWith("Calendar sync"))!;
 		expect(group.visible()).toBe(true);
 		Platform.isDesktop = false;
 		expect(group.visible()).toBe(false);
 	});
 
+	it.each<[string, CalendarConnection[], string[]]>([
+		["not connected", [], FIRST],
+		["one calendar", [CONNECTION], [...OWN, ...SHARED]],
+		["two calendars, each with its rows", [CONNECTION, ICLOUD], [...OWN, ...OWN, ...SHARED]],
+	])("%s: shows only the rows for that", (_name, connections, rows) => {
+		const s = setup({ connections });
+		expect(s.shown()).toEqual(rows);
+		// Obsidian tells the rows of a group apart by these names.
+		expect(new Set(s.group.items.map(({ name }) => name)).size).toBe(s.group.items.length);
+	});
+
+	it("a calendar that is off here has no status; the minutes are disabled only when none is on", () => {
+		const s = setup({ connections: [CONNECTION, ICLOUD] });
+		const minutes = s.rowOf("Check the calendars every").control!;
+		s.calendars[0]!.shown = { ...SYNCED, state: "off" };
+		expect(s.shown()).toEqual([...OWN.slice(0, 2), ...OWN, ...SHARED]);
+		expect(minutes).toMatchObject({ key: "calendarSyncMinutes" });
+		expect(minutes.disabled()).toBe(false);
+		s.calendars[1]!.shown = { ...SYNCED, state: "off" };
+		expect(minutes.disabled()).toBe(true);
+	});
+
 	it.each([
-		["not connected", null, FIRST],
-		["connected", CONNECTION, CONNECTED],
-	])("%s: shows only the rows for that", (_name, connection, rows) => {
-		expect(setup({ connection }).shown()).toEqual(rows);
-	});
-
-	it("while the sync is off here, there is no status and the minutes are disabled", () => {
-		const s = setup({ connection: CONNECTION, overview: { ...SYNCED, state: "off" } });
-		expect(s.shown()).toEqual(CONNECTED.filter((name) => name !== "Calendar sync status"));
-		expect(s.rowOf("Check the calendar every").control).toMatchObject({ key: "calendarSyncMinutes" });
-		expect(s.rowOf("Check the calendar every").control!.disabled()).toBe(true);
-	});
-
-	it("without an open database the connected calendar can still be read, and nothing be pressed", () => {
-		const s = setup({ connection: CONNECTION, hasDatabase: false });
-		expect(s.render("Calendar").buttons[0]!.disabled).toBe(true);
-		expect(s.render("Sync with the calendar on this device").toggle).toMatchObject({ value: false, disabled: true });
+		["without an open database", { hasDatabase: false }],
+		["while a calendar does not run", { running: 1 }],
+	])("%s it can still be read, and nothing be pressed", (_name, patch) => {
+		const s = setup({ connections: [CONNECTION, ICLOUD], ...patch });
+		const calendar = s.render("Calendar", 1);
+		expect(calendar.name).toBe('Calendar "Logwell"');
+		expect(calendar.buttons[0]!.disabled).toBe(true);
+		expect(s.render("Sync with the calendar on this device", 1).toggle).toMatchObject({ value: false, disabled: true });
 	});
 });
 
@@ -142,10 +163,23 @@ describe("the fields to connect", () => {
 		expect(texts(row.descEl, "button")).toEqual(buttons);
 	});
 
-	it("Connect waits until every field is filled in, then takes what they hold", async () => {
-		const s = setup();
+	const fill = (s: ReturnType<typeof setup>) => {
+		s.render("Server address").text!.change("https://cloud.example.com");
+		s.render("User name").text!.change("sam");
+		s.render("Password").secret!.changed("logwell-calendar");
+	};
+
+	it.each<[string, CalendarConnection[], string[]]>([
+		["the first calendar", [], ["Connect…"]],
+		["one more", [CONNECTION], ["Cancel", "Connect…"]],
+	])("%s: Connect waits until every field is filled in, takes what they hold and leaves them empty", async (_name, connected, buttons) => {
+		const connections = [...connected];
+		const s = setup({ connections });
+		s.host.connect.mockImplementation(async () => void connections.push(ICLOUD));
+		if (connected.length > 0) s.render("Add another calendar").buttons[0]!.click();
 		const [address, user, password, connect] = ["Server address", "User name", "Password", "Connect"].map((name) => s.render(name));
-		const button = connect!.buttons[0]!;
+		expect(connect!.buttons.map(({ text }) => text)).toEqual(buttons);
+		const button = connect!.buttons.at(-1)!;
 		const isDisabled = [button.disabled];
 		address!.text!.change("https://cloud.example.com");
 		isDisabled.push(button.disabled);
@@ -156,9 +190,28 @@ describe("the fields to connect", () => {
 		expect(isDisabled).toEqual([true, true, true, false]);
 		button.click();
 		expect(button.disabled).toBe(true);
-		expect(s.host.connect).toHaveBeenCalledWith({ service: "nextcloud", address: "https://cloud.example.com", userName: "sam", secretId: "logwell-calendar" });
+		expect(s.host.connect).toHaveBeenCalledWith(expect.objectContaining({ service: "nextcloud", address: "https://cloud.example.com", userName: "sam", secretId: "logwell-calendar" }));
 		await settle();
 		expect(s.refresh).toHaveBeenCalled();
+		expect(s.form).toMatchObject(NEW_CALENDAR_LOGIN);
+		expect(s.rowOf("User name").visible!()).toBe(false);
+	});
+
+	it("the fields for one more take the place of their button; Cancel closes them, and a connect that connects nothing leaves them", async () => {
+		const s = setup({ connections: [CONNECTION] });
+		const [add] = s.render("Add another calendar").buttons;
+		expect(add!.text).toBe("Add calendar…");
+		add!.click();
+		expect(s.refresh).toHaveBeenCalled();
+		const open = [...OWN, ...FIRST, ...SHARED.slice(1)];
+		expect(s.shown()).toEqual(open);
+		fill(s);
+		const [cancel, connect] = s.render("Connect").buttons;
+		connect!.click();
+		await settle();
+		expect([s.shown(), s.render("User name").text!.value]).toEqual([open, "sam"]);
+		cancel!.click();
+		expect(s.shown()).toEqual([...OWN, ...SHARED]);
 	});
 
 	it("what is typed is still there when the group is drawn again", () => {
@@ -235,18 +288,20 @@ describe("the connected calendar", () => {
 		["the address of an own server", CONNECTION, "sam · https://cloud.example.com/"],
 		["the name of a known service", { ...CONNECTION, service: "icloud", server: "https://caldav.icloud.com/" }, "sam · iCloud"],
 	])("says whose it is and where: %s", (_name, connection, desc) => {
-		const row = setup({ connection }).render("Calendar");
+		const row = setup({ connections: [connection] }).render("Calendar");
 		expect([row.name, row.desc]).toEqual(['Calendar "Logwell"', desc]);
 	});
 
-	it("Disconnect… and the switch do what they say", async () => {
-		const s = setup({ connection: CONNECTION });
-		s.render("Calendar").buttons[0]!.click();
-		expect(s.host.disconnect).toHaveBeenCalledOnce();
-		const { toggle } = s.render("Sync with the calendar on this device");
+	it("Disconnect… and the switch do what they say, for their own calendar", async () => {
+		const s = setup({ connections: [CONNECTION, ICLOUD] });
+		const [first, second] = s.calendars;
+		s.render("Calendar", 1).buttons[0]!.click();
+		expect(second!.disconnect).toHaveBeenCalledOnce();
+		const { toggle } = s.render("Sync with the calendar on this device", 1);
 		expect(toggle).toMatchObject({ value: true, disabled: false });
 		toggle!.change(false);
-		expect(s.host.setOn).toHaveBeenCalledWith(false);
+		expect(second!.setOn).toHaveBeenCalledWith(false);
+		expect([first!.disconnect.mock.calls, first!.setOn.mock.calls]).toEqual([[], []]);
 		await settle();
 		expect(s.refresh).toHaveBeenCalledTimes(2);
 	});
@@ -286,19 +341,19 @@ describe("the status", () => {
 		["Continue", { state: "paused", stoppedAt: { sent: 1, total: 2 } }, "continueFirstSync"],
 		["Review…", { waiting: 7 }, "review"],
 	])("the button %s", (label, patch, action) => {
-		const s = setup({ connection: CONNECTION, overview: { ...SYNCED, ...patch } });
-		const [button] = s.render("Calendar sync status").buttons;
+		const s = setup({ connections: [CONNECTION, ICLOUD], overview: { ...SYNCED, ...patch } });
+		const [button] = s.render("Calendar sync status", 1).buttons;
 		expect(button!.text).toBe(label);
 		button!.click();
-		expect(s.host[action]).toHaveBeenCalledOnce();
+		expect(s.calendars.map((calendar) => calendar[action].mock.calls.length)).toEqual([0, 1]);
 	});
 
 	it("follows the sync while the settings are open; a button that stays is not replaced", () => {
-		const s = setup({ connection: CONNECTION, overview: { ...SYNCED, sending: { sent: 1, total: 42 } } });
+		const s = setup({ connections: [CONNECTION], overview: { ...SYNCED, sending: { sent: 1, total: 42 } } });
 		const row = s.render("Calendar sync status");
 		const stop = row.controlEl.querySelector("button")!;
 		const show = (patch: Partial<CalendarOverview>) => {
-			s.host.shown = { ...SYNCED, ...patch };
+			s.calendars[0]!.shown = { ...SYNCED, ...patch };
 			s.host.events.emit("changed", undefined);
 		};
 		show({ sending: { sent: 2, total: 42 } });
@@ -314,11 +369,11 @@ describe("the status", () => {
 	});
 
 	it("the focus stays on the button when it changes", () => {
-		const s = setup({ connection: CONNECTION, overview: { ...SYNCED, sending: { sent: 1, total: 42 } } });
+		const s = setup({ connections: [CONNECTION], overview: { ...SYNCED, sending: { sent: 1, total: 42 } } });
 		const row = s.render("Calendar sync status");
 		document.body.append(row.settingEl);
 		row.controlEl.querySelector("button")!.focus();
-		s.host.shown = SYNCED;
+		s.calendars[0]!.shown = SYNCED;
 		s.host.events.emit("changed", undefined);
 		expect(document.activeElement).toBe(row.controlEl.querySelector("button"));
 		row.settingEl.remove();

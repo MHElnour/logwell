@@ -1,11 +1,11 @@
 import { type App, Platform, SecretComponent, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
-import { CALENDAR_SERVICES } from "../app/calendarConnection";
+import { CALENDAR_SERVICES, type CalendarConnection } from "../app/calendarConnection";
 import type { CheckpointSettings } from "../app/settings";
 import { capitalize, plural } from "../domain/text";
 import { accentClass } from "../ui/accent";
 import { formatAgo } from "../ui/format";
 import { describePassword } from "./calendarDialogs";
-import type { CalendarLoginForm } from "./calendarFlow";
+import { type CalendarLoginForm, NEW_CALENDAR_LOGIN } from "./calendarFlow";
 import type { CalendarHost } from "./calendarHost";
 import { goneText, UNTIL_DECIDED } from "./calendarNotices";
 import type { CalendarProgress } from "./calendarScheduler";
@@ -13,16 +13,16 @@ import type { CalendarOverview, ConnectedCalendar } from "./connectedCalendar";
 import { el } from "./dom";
 import { syncMinutesControl } from "./syncScheduler";
 
-// The "Calendar sync" group of the settings tab: the fields to connect a calendar, or the connected one with its status.
-// The status row is drawn in place while the group is open; every other row again with `refresh()`.
+// The "Calendar sync" group of the settings tab: each connected calendar with its status, and the fields to connect one.
+// A status row is drawn in place while the group is open; every other row again with `refresh()`.
 
 export interface CalendarSettingsDeps {
 	app: App;
 	settings: () => CheckpointSettings;
-	/** The calendar of the open database; null while none is open. */
-	host: () => (Pick<CalendarHost, "events" | "connect"> & { calendars: readonly Pick<ConnectedCalendar, "overview" | "disconnect" | "setOn" | StatusAction>[] }) | null;
-	/** What is typed so far. The rows write to it. */
-	form: CalendarLoginForm;
+	/** The calendars of the open database; null while none is open. */
+	host: () => (Pick<CalendarHost, "events" | "connect"> & { calendars: readonly Pick<ConnectedCalendar, "connection" | "overview" | "disconnect" | "setOn" | StatusAction>[] }) | null;
+	/** What is typed so far, and whether the fields were opened for one more calendar. The rows write to it. */
+	form: CalendarLoginForm & { isOpen: boolean };
 	/** Draws the group again. */
 	refresh: () => void;
 	error: (err: unknown) => void;
@@ -67,11 +67,15 @@ export function calendarStatusView({ tasks, sending, stoppedAt, status, problem,
 
 export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinitionItem[] {
 	const { form } = deps;
-	const connection = () => deps.settings().calendars[0];
-	const isConnected = () => connection() !== undefined;
-	const isNew = () => !isConnected();
-	const calendar = () => deps.host()?.calendars[0];
-	const isOn = () => (calendar()?.overview().state ?? "off") !== "off";
+	const connections = () => deps.settings().calendars;
+	const isConnected = () => connections().length > 0;
+	/** The fields to connect show. */
+	const isNew = () => !isConnected() || form.isOpen;
+	const isOn = (calendar: Pick<ConnectedCalendar, "overview"> | undefined) => (calendar?.overview().state ?? "off") !== "off";
+	const setOpen = (isOpen: boolean) => {
+		form.isOpen = isOpen;
+		deps.refresh();
+	};
 	const service = () => CALENDAR_SERVICES[form.service]!;
 	const isFilledIn = () => (service().address !== null || form.address.trim() !== "") && form.userName.trim() !== "" && form.secretId !== "" && deps.host() !== null;
 	/** Set by the Connect row, for the fields to enable its button. */
@@ -131,6 +135,7 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 			desc: "Logwell shows what will be sent before anything happens.",
 			visible: isNew,
 			render: (setting: Setting) => {
+				if (isConnected()) setting.addButton((button) => button.setButtonText("Cancel").onClick(() => setOpen(false)));
 				setting.addButton((button) => {
 					button
 						.setButtonText("Connect…")
@@ -138,7 +143,13 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 						.setDisabled(!isFilledIn())
 						.onClick(() => {
 							button.setDisabled(true);
-							run(deps.host()?.connect({ ...form }));
+							const before = connections().length;
+							run(
+								deps.host()?.connect({ ...form }).then(() => {
+									// A cancel and a failure add none, and the fields stay as they are.
+									if (connections().length > before) Object.assign(form, NEW_CALENDAR_LOGIN, { isOpen: false });
+								}),
+							);
 						});
 					followForm = () => void button.setDisabled(!isFilledIn());
 				});
@@ -146,71 +157,83 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 		},
 	];
 
-	const connectedRows: SettingGroupItem[] = [
-		{
-			name: "Sync with the calendar on this device",
-			desc: "Turn this on for one computer only. Changes from your other devices reach the calendar through it.",
-			visible: isConnected,
-			render: (setting: Setting) => {
-				setting.addToggle((toggle) =>
-					toggle
-						.setValue(isOn())
-						.setDisabled(calendar() === undefined)
-						.onChange((value) => {
-							void calendar()?.setOn(value).catch(deps.error);
-							deps.refresh();
-						}),
-				);
+	const calendarRows = ({ id, service, server, name, userName }: CalendarConnection, at: number): SettingGroupItem[] => {
+		const calendar = () => deps.host()?.calendars.find(({ connection }) => connection.id === id);
+		/** Obsidian tells the rows of a group apart by their names. */
+		const unique = (row: string) => (at === 0 ? row : `${row} (${at + 1})`);
+		return [
+			{
+				name: unique("Calendar"),
+				render: (setting: Setting) => {
+					const { name: serviceName, address } = CALENDAR_SERVICES[service]!;
+					setting
+						.setName(`Calendar "${name}"`)
+						.setDesc(`${userName} · ${address === null ? server : serviceName}`)
+						.addButton((button) =>
+							button
+								.setButtonText("Disconnect…")
+								.setDisabled(calendar() === undefined)
+								.onClick(() => run(calendar()?.disconnect())),
+						);
+				},
 			},
+			{
+				name: unique("Sync with the calendar on this device"),
+				desc: "Turn this on for one computer only. Changes from your other devices reach the calendar through it.",
+				render: (setting: Setting) => {
+					setting.setName("Sync with the calendar on this device").addToggle((toggle) =>
+						toggle
+							.setValue(isOn(calendar()))
+							.setDisabled(calendar() === undefined)
+							.onChange((value) => {
+								void calendar()?.setOn(value).catch(deps.error);
+								deps.refresh();
+							}),
+					);
+				},
+			},
+			{
+				name: unique("Calendar sync status"),
+				visible: () => isOn(calendar()),
+				render: (setting: Setting) => statusRow(deps, setting, calendar, run),
+			},
+		];
+	};
+
+	const addRow: SettingGroupItem = {
+		name: "Add another calendar",
+		visible: () => !isNew(),
+		render: (setting: Setting) => {
+			setting.addButton((button) => button.setButtonText("Add calendar…").onClick(() => setOpen(true)));
 		},
+	};
+
+	const sharedRows: SettingGroupItem[] = [
 		{
-			name: "Calendar sync status",
-			visible: () => isConnected() && isOn(),
-			render: (setting: Setting) => statusRow(deps, setting, run),
-		},
-		{
-			name: "Check the calendar every",
+			name: "Check the calendars every",
 			desc: "Minutes, 5 to 60. Your Logwell edits are sent within a few seconds.",
 			visible: isConnected,
-			control: syncMinutesControl("calendarSyncMinutes", () => !isOn()),
+			control: syncMinutesControl("calendarSyncMinutes", () => !deps.host()?.calendars.some(isOn)),
 		},
 		{
 			name: "What syncs",
 			desc: "Tasks with a scheduled date, except repeating tasks. The deadline is shown in the event's description. Finish tasks in Logwell; the event then gets a ✓.",
 			visible: isConnected,
 		},
-		{
-			name: "Calendar",
-			visible: isConnected,
-			render: (setting: Setting) => {
-				const connected = connection();
-				if (connected === undefined) return;
-				const { name, userName, server } = connected;
-				const service = CALENDAR_SERVICES[connected.service]!;
-				setting
-					.setName(`Calendar "${name}"`)
-					.setDesc(`${userName} · ${service.address === null ? server : service.name}`)
-					.addButton((button) =>
-						button
-							.setButtonText("Disconnect…")
-							.setDisabled(deps.host() === null)
-							.onClick(() => run(calendar()?.disconnect())),
-					);
-			},
-		},
 	];
-	return [{ type: "group", heading: "Calendar sync (beta)", visible: () => Platform.isDesktop, items: [...connectRows, ...connectedRows] }];
+	const items = [...connections().flatMap(calendarRows), addRow, ...connectRows, ...sharedRows];
+	return [{ type: "group", heading: "Calendar sync (beta)", visible: () => Platform.isDesktop, items }];
 }
 
 /** Draws the status now and at every change of it. Returns what ends that. */
-function statusRow(deps: CalendarSettingsDeps, setting: Setting, run: (done: Promise<void> | undefined) => void): (() => void) | undefined {
+function statusRow(deps: CalendarSettingsDeps, setting: Setting, calendar: () => Pick<ConnectedCalendar, "overview" | StatusAction> | undefined, run: (done: Promise<void> | undefined) => void): (() => void) | undefined {
 	const host = deps.host();
 	if (host === null) return undefined;
 	let shown: StatusAction | null = null;
 	const draw = (): void => {
-		const calendar = host.calendars[0];
-		if (calendar === undefined) return;
-		const view = calendarStatusView(calendar.overview(), deps.now());
+		const drawn = calendar();
+		if (drawn === undefined) return;
+		const view = calendarStatusView(drawn.overview(), deps.now());
 		setting.setName(view.name).setDesc("");
 		const { descEl, controlEl } = setting;
 		if (view.error !== undefined) el(descEl, "span", "cp-settings-error", {}, view.error);
@@ -227,7 +250,7 @@ function statusRow(deps: CalendarSettingsDeps, setting: Setting, run: (done: Pro
 		setting.clear().addButton((button) => {
 			const { label, cta } = ACTIONS[action];
 			button.setButtonText(label).onClick(() => {
-				const done = calendar[action]();
+				const done = calendar()?.[action]();
 				if (done !== undefined) run(done);
 			});
 			if (cta === true) button.setCta();
