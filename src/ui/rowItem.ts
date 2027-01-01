@@ -12,7 +12,7 @@ export const ROW_ITEMS = ".cp-task-row, .cp-board-item";
 /**
  * Sent to a focused row when Cmd/Ctrl+Enter is pressed. The view's keymap
  * scope sends it, because Obsidian's global Mod+Enter hotkeys stop the
- * keydown before it reaches the row (see CheckpointView).
+ * keydown before it reaches the row (see `rowKeyScope`).
  */
 export const TOGGLE_COMPLETE_EVENT = "cp-toggle-complete";
 

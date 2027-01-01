@@ -1,4 +1,4 @@
-import { FileView, Scope, type TFile, type WorkspaceLeaf } from "obsidian";
+import { FileView, type TFile, type WorkspaceLeaf } from "obsidian";
 import { h, render } from "preact";
 import type CheckpointPlugin from "../main";
 import { AppRoot, type AppRootHandle } from "../ui/AppRoot";
@@ -9,12 +9,12 @@ import { ICON } from "../ui/icons";
 import { InactiveDatabase, Loading } from "../ui/Banners";
 import { routeBoardMove } from "../ui/board/keys";
 import { MOVE_ARROWS, routeMatrixMove } from "../ui/matrix/keys";
-import { ROW_ITEMS, TOGGLE_COMPLETE_EVENT } from "../ui/rowItem";
 import type { TaskView } from "../app/views";
 import { DB_EXTENSION } from "../persistence/schema";
 import type { ID } from "../domain/types";
 import type { SectionId } from "../ui/host";
 import { ViewHost } from "./host";
+import { rowKeyScope } from "./rowKeys";
 
 export const CHECKPOINT_VIEW_TYPE = "checkpoint-app";
 
@@ -34,11 +34,7 @@ export class CheckpointView extends FileView {
 		private readonly plugin: CheckpointPlugin,
 	) {
 		super(leaf);
-		// Obsidian's global Mod+Enter hotkeys (open link in new tab/window/split)
-		// consume the key before it reaches the page, so the task row never sees
-		// Cmd/Ctrl+Enter. The view's own scope runs first while it is active.
-		this.scope = new Scope(this.app.scope);
-		this.scope.register(["Mod"], "Enter", (evt) => this.toggleFocusedRow(evt));
+		this.scope = rowKeyScope(this);
 		// Alt+Arrow moves a matrix card. Obsidian binds Alt+Left/Right to back/forward on Windows and
 		// Linux and would take the key first; anywhere else (true) its default still runs. The same keys move a
 		// board card: a second handler per key, because the matrix one returns true when the focus is
@@ -47,15 +43,6 @@ export class CheckpointView extends FileView {
 			this.scope.register(["Alt"], key, (evt) => !routeMatrixMove(this.containerEl, evt));
 			this.scope.register(["Alt"], key, (evt) => !routeBoardMove(this.containerEl, evt));
 		}
-	}
-
-	/** Cmd/Ctrl+Enter on a focused task row or board card toggles completion, once per press (as in `onItemKeyDown`). */
-	private toggleFocusedRow(evt: KeyboardEvent): boolean {
-		const focused = this.containerEl.doc.activeElement;
-		const row = focused?.instanceOf(HTMLElement) ? focused.closest(ROW_ITEMS) : null;
-		if (row === null || row === undefined || !this.containerEl.contains(row)) return true;
-		if (!evt.repeat) row.dispatchEvent(new CustomEvent(TOGGLE_COMPLETE_EVENT));
-		return false;
 	}
 
 	override getViewType(): string {
