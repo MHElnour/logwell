@@ -25,6 +25,7 @@ import { CheckpointSettingTab } from "./obsidian/SettingTab";
 import { SoundPlayer } from "./obsidian/sound";
 import { SystemNotifier } from "./obsidian/systemNotification";
 import { CHECKPOINT_VIEW_TYPE, CheckpointView } from "./obsidian/CheckpointView";
+import { PINNED_VIEW_TYPE, PinnedTasksView } from "./obsidian/PinnedTasksView";
 import { accentClass } from "./ui/accent";
 import { undoneText } from "./ui/format";
 import type { SectionId } from "./ui/host";
@@ -67,6 +68,7 @@ export default class CheckpointPlugin extends Plugin {
 
 		this.registerView(CHECKPOINT_VIEW_TYPE, (leaf) => new CheckpointView(leaf, this));
 		this.registerExtensions([DB_EXTENSION], CHECKPOINT_VIEW_TYPE);
+		this.registerView(PINNED_VIEW_TYPE, (leaf) => new PinnedTasksView(leaf, this));
 		this.registerHoverLinkSource(CHECKPOINT_VIEW_TYPE, { display: "Logwell", defaultMod: true });
 		this.addSettingTab(new CheckpointSettingTab(this.app, this));
 		this.addRibbonIcon("check-square", "Open Logwell", () => void this.openApp("tasks"));
@@ -139,6 +141,14 @@ export default class CheckpointPlugin extends Plugin {
 		const view = await this.openApp("tasks");
 		if (view === null || task === undefined) return;
 		view.showTasks(taskListView(task), id);
+	}
+
+	/**
+	 * The panel of pinned tasks: shows the one there is, wherever the user moved it, else opens one in the right side
+	 * panel. With `focus` false the focus stays where it is.
+	 */
+	async openPinnedTasks(focus = true): Promise<void> {
+		await this.app.workspace.ensureSideLeaf(PINNED_VIEW_TYPE, "right", { active: focus, reveal: true });
 	}
 
 	/** Opens the app on a view of the Tasks section, or just opens it for null. */
@@ -634,6 +644,7 @@ export default class CheckpointPlugin extends Plugin {
 		this.addCommand({ id: "open-habits", name: "Open habits", callback: () => void this.openApp("habits") });
 		this.addCommand({ id: "open-matrix", name: "Open matrix", callback: () => void this.openApp("matrix") });
 		this.addCommand({ id: "open-search", name: "Open search", callback: () => void this.openApp("search") });
+		this.addCommand({ id: "open-pinned-tasks", name: "Open pinned tasks", callback: () => void this.openPinnedTasks() });
 		this.addCommand({ id: "create-database", name: "Create database", callback: () => void this.createDatabase() });
 		// A full pull and push, while that sync is on for this device.
 		const syncCommand = (id: string, name: string, sync: () => Pick<DbSession["tickTick" | "calendar"], "isActive" | "syncNow"> | undefined) =>

@@ -68,6 +68,26 @@ describe("evening time setting", () => {
 	});
 });
 
+describe("pinned tasks setting", () => {
+	const pin = { id: "a", at: "2026-10-01T09:00:00.000Z" };
+
+	it("settings saved without the line open with no pins", () => {
+		expect(DEFAULT_SETTINGS.pinnedTasks).toEqual([]);
+		expect(sanitizeSettings(null).pinnedTasks).toEqual([]);
+		expect(sanitizeSettings({ accent: "blue" }).pinnedTasks).toEqual([]);
+	});
+
+	it("keeps the saved pins through a save and a load", () => {
+		const saved = JSON.stringify({ ...DEFAULT_SETTINGS, pinnedTasks: [pin] });
+		expect(sanitizeSettings(JSON.parse(saved)).pinnedTasks).toEqual([pin]);
+	});
+
+	it("opens broken values with the pins that are valid", () => {
+		expect(sanitizeSettings({ pinnedTasks: "a" }).pinnedTasks).toEqual([]);
+		expect(sanitizeSettings({ pinnedTasks: [null, { id: "b" }, pin, pin] }).pinnedTasks).toEqual([pin]);
+	});
+});
+
 describe("focus settings", () => {
 	it("defaults", () => {
 		const s = sanitizeSettings({});

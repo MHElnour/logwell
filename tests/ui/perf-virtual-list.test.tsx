@@ -63,7 +63,7 @@ async function mount(count: number, opts: { groups?: (all: ViewGroup[]) => ViewG
 					emptyText=""
 					label="Inbox"
 					sort="manual"
-					onSelect={(id) => (selected = id)}
+					onSelect={(id) => void (selected = id)}
 					{...extra}
 				/>
 			</div>,

@@ -1,4 +1,5 @@
 import type { CheckpointApp } from "../app/App";
+import type { Pin } from "../app/pins";
 import type { CheckpointSettings } from "../app/settings";
 import type { FocusSetConfig } from "../domain/focus";
 import type { HabitInput } from "../domain/habits";
@@ -118,6 +119,8 @@ export interface TickTickUi {
 export interface UiHost {
 	readonly app: CheckpointApp;
 	settings(): CheckpointSettings;
+	/** Saves the pinned tasks and draws the open views again. A task pinned while there is no panel for them opens it. */
+	savePins(pins: readonly Pin[]): Promise<void>;
 	/** On a phone (not a tablet) a time is entered with the system's own picker. */
 	isPhone(): boolean;
 	/** Whether this is the page in front: a key pressed with the focus on nothing is for it. */

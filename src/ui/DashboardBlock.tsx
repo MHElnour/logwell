@@ -9,9 +9,9 @@ import { type IconHost, IconButton } from "./common";
 import type { UiHost } from "./host";
 import { ICON } from "./icons";
 import { useRowFocus } from "./rowFocus";
-import { TaskList } from "./TaskList";
+import { NO_COMPLETED, TaskList } from "./TaskList";
 import type { BlockRowOps } from "./TaskRow";
-import { useLingeringShown } from "./useLingering";
+import { useShownWithHeld } from "./useLingering";
 
 // The body of a `logwell` code block. For tasks or an info message, a header (dot-separated filters, the task count,
 // an "Open in Logwell" button) sits over the message or the app's own task list in block mode: the same rows, with no
@@ -24,9 +24,6 @@ export const NO_TASKS_TEXT = "No tasks found.";
 
 /** The scrolling box of the rows: a windowed list (above VIRTUAL_THRESHOLD rows) draws only the rows near its viewport. */
 const BODY_SCROLLER = ".cp-block-body";
-
-/** No Completed group: a row held after it was completed stays among the open rows instead of moving into one. */
-const NO_COMPLETED = { entries: [], open: false, onToggle: () => undefined, resetKey: "block" };
 
 interface BlockMessageBody {
 	kind: "message";
@@ -114,28 +111,8 @@ function Message(props: { tone: "error" | "info"; lines: string[]; children?: Co
 	);
 }
 
-/**
- * The rows the block shows: the matcher's, plus the task rows whose status changed a moment ago (completed in an open
- * block, reopened in a completed one), held where they were so the check animation plays (the app's lists do the
- * same). They leave when the hold ends. `held` never holds a task that `entries` lists (`useLingeringShown` releases
- * it), so a held row is never drawn twice.
- */
-function withHeld(entries: ListEntry[], last: readonly ListEntry[], held: ReadonlySet<ID>, tasks: DbData["tasks"]): ListEntry[] {
-	if (held.size === 0) return entries;
-	const out = entries.slice();
-	last.forEach((entry, i) => {
-		if (!held.has(entry.task.id)) return;
-		const task = tasks.get(entry.task.id) ?? entry.task;
-		out.splice(Math.min(i, out.length), 0, task === entry.task ? entry : { ...entry, task });
-	});
-	return out;
-}
-
 function TasksBody(props: BlockTasksBody) {
-	const held = useLingeringShown(props.entries, props.state.tasks, props.win);
-	const shown = useRef<ListEntry[]>([]);
-	const entries = withHeld(props.entries, shown.current, held, props.state.tasks);
-	shown.current = entries;
+	const entries = useShownWithHeld(props.entries, props.state.tasks, props.win);
 	const groups = useMemo<ViewGroup[]>(() => [{ key: "block", date: null, entries }], [entries]);
 	const bodyRef = useRef<HTMLDivElement>(null);
 	// The whole block: its rows go for a message when none is left, its header stays.

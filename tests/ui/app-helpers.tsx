@@ -83,8 +83,13 @@ export class U1Host implements UiHost {
 	setFocusConfig: UiHost["setFocusConfig"] = async () => undefined;
 	habitDialog: UiHost["habitDialog"] = async () => undefined;
 	reminderGesture: UiHost["reminderGesture"] = () => undefined;
+	/** The pinned tasks as saved, which the settings then hold. */
+	pins: CheckpointSettings["pinnedTasks"] = [];
 	settings() {
-		return DEFAULT_SETTINGS;
+		return this.pins.length === 0 ? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, pinnedTasks: this.pins };
+	}
+	async savePins(pins: CheckpointSettings["pinnedTasks"]) {
+		this.pins = pins;
 	}
 	isPhone() {
 		return false;

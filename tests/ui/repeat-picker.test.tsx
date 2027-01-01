@@ -4,6 +4,7 @@ import type { ComponentProps } from "preact";
 import { useState } from "preact/hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDIT_REPEAT_LABEL } from "../../src/app/RecurrenceService";
+import { taskListView } from "../../src/app/blockView";
 import { DomainError } from "../../src/domain/errors";
 import { repeatRuleProblem } from "../../src/domain/recurrence";
 import { datesAhead } from "../../src/domain/repeat";
@@ -13,10 +14,11 @@ import type { LocalDate, RepeatEnd, RepeatRule, WeekStart } from "../../src/doma
 import { type Chip, readDateText } from "../../src/parsing";
 import { type PickerEnv, RepeatCustom, RepeatField, RepeatPicker, RepeatPresets } from "../../src/ui/RepeatPicker";
 import { detailsDateText, fullDate } from "../../src/ui/format";
+import { PinnedPanel } from "../../src/ui/PinnedTasks";
 import { chipLabel } from "../../src/ui/quickadd/chipLabels";
 import { type RepeatChoice, choiceOfDraft, draftOf, draftProblem, nextDatesText, presetChoice, presetHint, presetOf, repeatLine, repeatRowText, ruleText, shortRuleText, weekdaysFrom, withTime } from "../../src/ui/repeat";
 import { DEADLINE_CLEARED_TEXT, hasRepeatEditRequest, isPaneShown, onRepeatEditRequest, requestRepeatEdit } from "../../src/ui/repeatActions";
-import { choiceField, choose, click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openChoice, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, text, typeInto } from "./app-helpers";
+import { choiceField, choose, click, contextMenu, dateLine, keydown, labelledBy, lastNotice, menuItem, mountNode, openChoice, openProp, pressFocused, pressKey, pressPlain, propButton, propRow, propValue, q, qa, settle, strayAriaLabels, tasksEl, text, typeInto } from "./app-helpers";
 import { FRIDAY, type M7Mount, mountM7, openDetails, rowFor, rowsFor, showInbox, taskById, weeklyFriday } from "./repeat-helpers";
 
 const ZONE = "Europe/Berlin";
@@ -1065,6 +1067,37 @@ describe("the picker with repeating tasks and panes", () => {
 			await settle();
 			expect(pane.querySelector(".cp-repeat-pop")).toBeNull();
 			expect(hasRepeatEditRequest(t.id)).toBe(true);
+		});
+	});
+
+	// The panel of pinned tasks opens a task the way the plugin does: the app page comes to the front and shows it in Tasks,
+	// a moment later.
+	describe("Edit repeat… asked from outside the app page", () => {
+		it.each<[string, "tasks" | "matrix" | "calendar", boolean]>([
+			["the app behind another tab on that task", "tasks", true],
+			["Matrix with its details open", "matrix", false],
+			["Calendar with its details open", "calendar", false],
+		])("#385: opens the picker in Tasks, with %s", async (_name, section, behind) => {
+			const m = await mountM7();
+			const t = await create(m, "Weekly review", { scheduled: { kind: "date", date: "2026-10-01" } });
+			await m.host.savePins([{ id: t.id, at: m.h.clock.now().toISOString() }]);
+			if (section === "tasks") await showInbox(m);
+			else m.handle.current!.showSection(section);
+			await settle();
+			const page = q(m.root, `.cp-${section}`);
+			await click([...page.querySelectorAll<HTMLElement>("[data-task-id]")].find((el) => el.dataset.taskId === t.id));
+			expect(page.querySelector(".cp-details")).not.toBeNull();
+			const openTask = async (id: string) => {
+				await Promise.resolve();
+				m.root.hidden = false;
+				m.handle.current!.showTasks(taskListView(taskById(m, id)), id);
+			};
+			const panel = mountNode(<PinnedPanel host={m.host} onOpenTask={openTask} />);
+			await settle();
+			m.root.hidden = behind;
+			menuItem(await contextMenu(m, rowFor(panel, "Weekly review")), "Edit repeat…").run();
+			await settle();
+			expect(tasksEl(m).querySelector(".cp-details .cp-repeat-pop")).not.toBeNull();
 		});
 	});
 

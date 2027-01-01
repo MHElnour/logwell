@@ -30,7 +30,7 @@ interface RowProps {
 	showCategory: boolean;
 	/** This task's subtask totals, from a map built once per list render. */
 	subtasks: SubtaskCount | undefined;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID) => void | Promise<void>;
 	/** The row is being dragged (the matrix): it stays in place, dimmed. State, so a re-render keeps it. */
 	dragging?: boolean;
 	/** Show the "Urgent · Important" chip; false inside the matrix, where the quadrant says it. */
@@ -119,9 +119,9 @@ function TaskRowView({ host, state, entry, ctx, selected, showCategory, subtasks
 			data-task-id={task.id}
 			data-row-key={task.id}
 			ref={rowRef}
-			onClick={open}
+			onClick={() => void open()}
 			onKeyDown={(e) =>
-				onItemKeyDown(e, host, { listSelector: ".cp-task-list", itemSelector: ".cp-task-row", toggle: () => toggle(task), open, menu: block === undefined ? menuFor : undefined })
+				onItemKeyDown(e, host, { listSelector: ".cp-task-list", itemSelector: ".cp-task-row", toggle: () => toggle(task), open: () => void open(), menu: block === undefined ? menuFor : undefined })
 			}
 			onAnimationEnd={animationEnded}
 			onContextMenu={

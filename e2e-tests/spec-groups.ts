@@ -20,7 +20,7 @@ export const SPEC_GROUPS: readonly (readonly string[])[] = [
 	// Shell, layout, theme, Quick Add & add bar
 	["shell.e2e.ts", "ui.e2e.ts", "theme.e2e.ts", "quick-add.e2e.ts", "add-bar.e2e.ts"],
 	// Tasks views: details, board, sections, group-by
-	["details.e2e.ts", "board.e2e.ts", "sections.e2e.ts", "group-by.e2e.ts"],
+	["details.e2e.ts", "board.e2e.ts", "sections.e2e.ts", "group-by.e2e.ts", "pinned-tasks.e2e.ts"],
 	// Time & priority views: calendar, calendar drag, matrix
 	["calendar.e2e.ts", "drag.e2e.ts", "matrix.e2e.ts"],
 	// Time-based & recurring: focus, habits, repeats

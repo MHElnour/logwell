@@ -9388,6 +9388,53 @@ body.is-mobile .checkpoint-icon-picker .cp-icon-none {
 
 /* == end #4 dashboard block == */
 
+/* == #385 pinned tasks == */
+
+/* The panel of pinned tasks (src/obsidian/PinnedTasksView.ts). Its rows are the app's own, styled by their own rules;
+   only the scrolling box, the header and the empty line are defined here. A size container with the list column's name,
+   so the rows narrow as they do there. */
+.checkpoint-view .cp-pins {
+	box-sizing: border-box;
+	height: 100%;
+	overflow-y: auto;
+	container-type: inline-size;
+	container-name: cp-list;
+	padding: var(--size-4-3) var(--size-2-3) var(--size-4-8);
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--cp-font-family);
+	font-size: var(--cp-font);
+	line-height: 1.4;
+}
+
+.checkpoint-view .cp-pins-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	padding: 0 var(--cp-row-pad);
+	margin-bottom: var(--size-4-3);
+	white-space: nowrap;
+}
+
+.checkpoint-view .cp-pins-title {
+	font-size: 15px;
+	font-weight: 700;
+}
+
+.checkpoint-view .cp-pins-empty {
+	overflow: hidden;
+	margin: 0;
+	padding: var(--size-4-12) var(--size-2-3);
+	color: var(--text-faint);
+	font-size: 13px;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* == end #385 pinned tasks == */
+
 /* == Issue #6 TickTick sync == */
 
 /* The marker after a synced list's name, and the line under its title. */

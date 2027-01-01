@@ -1,4 +1,6 @@
+import { isPinned, PIN_LIMIT_TEXT, withoutPin, withPin } from "../app/pins";
 import { type CompleteResult, DELETE_TASK_LABEL, DST_WARNING_TEXT, DUPLICATE_TASK_LABEL, EDIT_TASK_LABEL, MOVE_TASK_LABEL, type TaskPatch } from "../app/TaskService";
+import { nowInstant } from "../domain/ports";
 import { addDays } from "../domain/time";
 import { plural } from "../domain/text";
 import { quadrantOf } from "../domain/queries";
@@ -62,6 +64,21 @@ export async function completeOrReopen(host: UiHost, task: Task): ReturnType<typ
 /** `completeOrReopen` with no notice of its own; errors go to the host. */
 export async function toggleComplete(host: UiHost, task: Task): Promise<void> {
 	await attempt(host, () => completeOrReopen(host, task));
+}
+
+/** Pins the task to the panel, or says that it is full; errors go to the host. */
+export async function pinTask(host: UiHost, task: Task): Promise<void> {
+	const pins = withPin(host.settings().pinnedTasks, host.app.store.state.tasks, task.id, nowInstant(host.app.clock));
+	if (pins === null) {
+		host.notify(PIN_LIMIT_TEXT);
+		return;
+	}
+	await attempt(host, () => host.savePins(pins));
+}
+
+export async function unpinTask(host: UiHost, task: Task): Promise<void> {
+	const pins = withoutPin(host.settings().pinnedTasks, host.app.store.state.tasks, task.id);
+	await attempt(host, () => host.savePins(pins));
 }
 
 /** Starts a focus timer on the task; errors go to the host. */
@@ -211,8 +228,8 @@ export function priorityItems(host: UiHost, task: Task, title: (p: Priority) => 
 	}));
 }
 
-/** The row context menu. */
-export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => void, anchor: HTMLElement): MenuSpec {
+/** The row context menu. `onOpen` returns its promise when opening takes a moment, as from outside the app page. */
+export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => void | Promise<void>, anchor: HTMLElement): MenuSpec {
 	const repeating = isRepeatingTask(task);
 	// "Schedule for …" moves the date a repeating task is on, keeping its time and zone.
 	const date = (d: string | null) => () =>
@@ -221,7 +238,7 @@ export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => 
 		});
 	const quadrant = quadrantOf(task);
 	return [
-		{ title: "Open details", icon: "panel-right", run: onOpen },
+		{ title: "Open details", icon: "panel-right", run: () => void onOpen() },
 		{
 			title: task.status === "open" ? "Complete" : "Reopen",
 			icon: task.status === "open" ? "check" : "rotate-ccw",
@@ -236,14 +253,23 @@ export function taskMenu(host: UiHost, task: Task, today: string, onOpen: () => 
 						title: "Edit repeat…",
 						icon: ICON.repeat,
 						run: () => {
-							onOpen();
-							requestRepeatEdit(task.id);
+							const opened = onOpen();
+							// Asked once the task is shown: a pane still in front would take the request first.
+							if (opened instanceof Promise) void opened.then(() => requestRepeatEdit(task.id));
+							else requestRepeatEdit(task.id);
 						},
 					},
 					{ title: "Stop repeating", icon: "ban", run: () => void stopRepeating(host, task) },
 				]
 			: []),
 		{ title: "Start focus", icon: ICON.railFocus, run: () => startFocus(host, task) },
+		...(task.status === "open"
+			? [
+					isPinned(host.settings().pinnedTasks, task.id)
+						? { title: "Unpin", icon: ICON.unpin, run: () => void unpinTask(host, task) }
+						: { title: "Pin", icon: ICON.pin, run: () => void pinTask(host, task) },
+				]
+			: []),
 		"separator",
 		{ title: "Schedule for today", icon: "calendar-check", run: date(today) },
 		{ title: "Schedule for tomorrow", icon: "calendar-plus", run: date(addDays(today, 1)) },

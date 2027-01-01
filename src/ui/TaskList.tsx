@@ -23,6 +23,9 @@ import { onWindowedListKeyDown } from "./virtualKeys";
 // move between rows, Enter opens details, Cmd/Ctrl+Enter toggles completion,
 // the context-menu key or Shift+F10 opens the row menu. The row is TaskRow.
 
+/** For a list with no Completed group: a row held after it was completed stays among the open rows instead of moving into one. */
+export const NO_COMPLETED = { entries: [], open: false, onToggle: () => undefined, resetKey: "none" };
+
 /** The key a section's collapsed state is kept under: the list and the section ("none" = No section). */
 export function sectionKey(categoryId: ID, sectionId: ID | null): string {
 	return `section:${categoryId}:${sectionId ?? "none"}`;
@@ -53,7 +56,7 @@ export function TaskList(props: {
 	showCategory: boolean;
 	emptyText: string;
 	label: string;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID) => void | Promise<void>;
 	/**
 	 * A task view's Completed group. Omit it where a list mixes open and completed tasks on
 	 * its own (search), which keeps its own collapsed group at the end.
