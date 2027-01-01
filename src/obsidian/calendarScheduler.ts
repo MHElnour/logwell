@@ -1,4 +1,4 @@
-import type { CalendarConnection } from "../app/calendarConnection";
+import { type CalendarConnection, calendarLabel } from "../app/calendarConnection";
 import { sentSoFar } from "../app/calendarSetup";
 import { CALENDAR_LATE_LABEL, CALENDAR_SYNC_LABEL, type CalendarChoice, type CalendarSync, type CalendarSyncFailure, type CalendarSyncResult, wasCutOff } from "../app/CalendarSync";
 import { type CommandQueue, EventBus } from "../app/events";
@@ -34,7 +34,6 @@ const OWN_LABELS: ReadonlySet<string> = new Set([CALENDAR_SYNC_LABEL, CALENDAR_L
 
 export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 	readonly events = new EventBus<{ status: SyncStatus }>();
-	protected readonly syncedText = "Calendar: synced.";
 	/** The first sync while it sends; null at any other time. */
 	sending: CalendarProgress | null = null;
 	/** The tasks whose events are gone and that wait for a choice, from the latest sync. */
@@ -56,6 +55,14 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 
 	get connection(): CalendarConnection {
 		return this.deps.connection;
+	}
+
+	private get label(): string {
+		return calendarLabel(this.connection.service);
+	}
+
+	protected get syncedText(): string {
+		return `${this.label}: synced.`;
 	}
 
 	/** Turns the sync on for this device and starts one. `isFirst`: its progress is shown. */
@@ -136,7 +143,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 	}
 
 	protected failureText({ kind }: CalendarSyncFailure): string {
-		return `Calendar: ${problemOf(kind, this.connection.name).reason}.`;
+		return `${this.label}: ${problemOf(kind, this.connection.name).reason}.`;
 	}
 
 	/** Without the failures of single events, which end no sync and are told by `tell`, and without the user's own stop. */
@@ -158,7 +165,7 @@ export class CalendarScheduler extends SyncScheduler<CalendarSyncResult> {
 		const isFirstDone = isDone && this.isFirst;
 		if (isFirstDone) this.isFirst = false;
 		const firstSent = isFirstDone ? sentSoFar(this.deps.store.state, this.connection.id).sent : null;
-		const isTold = this.deps.tell(result, { ...this.syncStart, calendar: this.connection.name, firstSent });
+		const isTold = this.deps.tell(result, { ...this.syncStart, firstSent });
 		// After a stop by the user, and when something was said already, "synced" says nothing more.
 		super.report(whole, manual && !this.wasHalted && !(isDone && isTold));
 	}

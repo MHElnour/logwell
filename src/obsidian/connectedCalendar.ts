@@ -1,6 +1,6 @@
 import type { App } from "obsidian";
 import type { CheckpointApp } from "../app/App";
-import type { CalendarConnection } from "../app/calendarConnection";
+import { type CalendarConnection, calendarLabel } from "../app/calendarConnection";
 import { countLinked, removeCalendarLinks, sentSoFar } from "../app/calendarSetup";
 import { CalendarSync } from "../app/CalendarSync";
 import type { CommandQueue } from "../app/events";
@@ -17,8 +17,6 @@ import { actionNotice, plainNotice, showError } from "./notices";
 import type { SyncSchedulerDeps, SyncStatus } from "./syncScheduler";
 
 // One connected calendar of the open database: its scheduler, and what the settings, the command and the notices ask of it.
-
-export const SWITCHED_OFF_TEXT = "Calendar sync is off for this device. The calendar and your tasks stay as they are.";
 
 export interface CalendarHostDeps {
 	app: App;
@@ -77,6 +75,7 @@ export class ConnectedCalendar {
 		this.waiting = new LocalStorageCalendarWaiting(app, connection.id, settings().calendars[0]!.id);
 		const notices = new CalendarNotices({
 			app: core,
+			calendar: calendarLabel(connection.service),
 			notify: plainNotice,
 			offer: (message, action) => void actionNotice(message, [action]),
 			notifyUndo: deps.notifyUndo,
@@ -148,7 +147,7 @@ export class ConnectedCalendar {
 			return;
 		}
 		this.scheduler.halt("off");
-		plainNotice(SWITCHED_OFF_TEXT);
+		plainNotice(`${calendarLabel(this.connection.service)}: sync is off for this device. The calendar and your tasks stay as they are.`);
 	}
 
 	stopFirstSync(): void {
@@ -168,8 +167,8 @@ export class ConnectedCalendar {
 	/** Asks, then forgets the calendar. No request is made: the calendar and the tasks stay. */
 	async disconnect(): Promise<void> {
 		const { app, settings, change } = this.deps;
-		const { id, name } = this.connection;
-		if (!(await confirmDisconnect(app, name, accentClass(settings())))) return;
+		const { id } = this.connection;
+		if (!(await confirmDisconnect(app, this.connection, accentClass(settings())))) return;
 		const { calendars } = settings();
 		// Meanwhile the settings of another device can have come, without it.
 		if (!calendars.some((connection) => connection.id === id)) return;
@@ -187,7 +186,7 @@ export class ConnectedCalendar {
 		if (taskIds.length === 0) return;
 		const { tasks } = this.deps.core.store.state;
 		const titles = taskIds.flatMap((taskId) => tasks.get(taskId)?.title ?? []);
-		const kind = await reviewGone(this.deps.app, titles, accentClass(this.deps.settings()));
+		const kind = await reviewGone(this.deps.app, this.connection.service, titles, accentClass(this.deps.settings()));
 		if (kind !== null) await this.scheduler.choose({ kind, taskIds });
 	}
 

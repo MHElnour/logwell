@@ -10,7 +10,7 @@ import type { Task } from "../../src/domain/types";
 import type CheckpointPlugin from "../../src/main";
 import { CalDavHttp } from "../../src/obsidian/caldavHttp";
 import type { CalendarLoginForm } from "../../src/obsidian/calendarFlow";
-import { type ConnectedCalendar, SWITCHED_OFF_TEXT } from "../../src/obsidian/connectedCalendar";
+import type { ConnectedCalendar } from "../../src/obsidian/connectedCalendar";
 import { createEmptyDb } from "../../src/persistence/schema";
 import { serializeDb } from "../../src/persistence/serializer";
 import { FakeCalendar } from "../app/calendar-harness";
@@ -181,13 +181,13 @@ describe("a calendar from connecting to an Undo", () => {
 		dialogButton("Connect and send").click();
 		await connecting;
 		await hostOf(plugin).idle();
-		expect(texts()).toEqual(["Calendar: 2 tasks sent."]);
+		expect(texts()).toEqual(["Nextcloud calendar: 2 tasks sent."]);
 		expect(calendarOf(plugin).overview()).toMatchObject({ state: "on", tasks: 2, sending: null, problem: null, waiting: 0 });
 
 		server.edit(eventName(BANK), { start: timed("2026-10-07T14:00"), end: timed("2026-10-07T14:30") });
 		await calendarOf(plugin).syncNow();
 		expect(stateOf(plugin).tasks.get(BANK)!.scheduled).toEqual(timed("2026-10-07T14:00"));
-		expect(texts().slice(1)).toEqual(['"Call the bank" was changed in the calendar.']);
+		expect(texts().slice(1)).toEqual(['"Call the bank" was changed in the Nextcloud calendar.']);
 		pressNotice("Undo");
 		await vi.waitFor(() => expect(stateOf(plugin).tasks.get(BANK)!.scheduled).toEqual(timed("2026-10-06T10:00")));
 		server.expectForeignUntouched();
@@ -308,7 +308,7 @@ describe("Stop and Continue", () => {
 		await calendarOf(plugin).continueFirstSync();
 		expect(new Set(server.writes()).size).toBe(6);
 		expect(server.writes()).toHaveLength(6);
-		expect(texts()).toEqual(["Calendar: 6 tasks sent."]);
+		expect(texts()).toEqual(["Nextcloud calendar: 6 tasks sent."]);
 	});
 });
 
@@ -320,6 +320,7 @@ describe("disconnecting", () => {
 		const events = [...server.events.keys()];
 		const first = connectionOf(plugin)!;
 		await disconnect(calendar);
+		expect(dialogs.last!.title).toBe("Disconnect the Nextcloud calendar?");
 		expect(server.requests).toHaveLength(requests);
 		expect([...server.events.keys()]).toEqual(events);
 		expect([...stateOf(plugin).tasks.values()]).toEqual(tasks);
@@ -373,7 +374,7 @@ describe("disconnecting", () => {
 	});
 
 	it.each<[string, (plugin: CheckpointPlugin, calendar: ConnectedCalendar) => Promise<void>, string[]]>([
-		["a calendar connected later", async (plugin, calendar) => (await disconnect(calendar), await connect(plugin)), ["Calendar disconnected.", "Calendar: 2 tasks sent."]],
+		["a calendar connected later", async (plugin, calendar) => (await disconnect(calendar), await connect(plugin)), ["Calendar disconnected.", "Nextcloud calendar: 2 tasks sent."]],
 		[
 			"one that is created again",
 			async (plugin, calendar) => {
@@ -382,7 +383,7 @@ describe("disconnecting", () => {
 				await again;
 				await hostOf(plugin).idle();
 			},
-			["Calendar: 2 tasks sent."],
+			["Nextcloud calendar: 2 tasks sent."],
 		],
 	])("links that could not be removed harm nothing: every task syncs with %s", async (_name, replace, told) => {
 		const { server, plugin, calendar } = await connected();
@@ -549,17 +550,18 @@ describe("a calendar that was deleted on the server", () => {
 describe("many events gone at once", () => {
 	it.each<[string, string, number]>([
 		["Clear their scheduled dates", "Scheduled date cleared on 7 tasks.", 0],
-		["Put the events back", "Calendar: 7 events put back.", 7],
+		["Put the events back", "Nextcloud calendar: 7 events put back.", 7],
 	])("%s", async (label, notice, dated) => {
 		const { server, plugin, calendar } = await connected(errands(7));
 		for (const { id } of errands(7)) server.remove(eventName(id));
 		await calendar.syncNow();
-		expect(texts().at(-1)).toBe("7 events are gone from the calendar. Their tasks are unchanged until you decide.");
+		expect(texts().at(-1)).toBe("7 events are gone from the Nextcloud calendar. Their tasks are unchanged until you decide.");
 		pressNotice("Review…");
 		await press("Decide later");
 		expect(calendar.overview().waiting).toBe(7);
 		const reviewing = calendar.review();
 		await vi.waitFor(() => dialogButton(label));
+		expect(dialogs.last!.title).toBe("7 events are gone from the Nextcloud calendar");
 		expect([...dialogs.last!.contentEl.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Errand 1", "Errand 2", "Errand 3", "and 4 more"]);
 		await press(label);
 		await reviewing;
@@ -582,12 +584,12 @@ describe("a choice whose sync fails", () => {
 		expect(server.writes()).toHaveLength(7);
 		shown.notices.length = 0;
 		await calendar.syncNow();
-		expect(texts()).toEqual(["Calendar: 7 events put back."]);
+		expect(texts()).toEqual(["Nextcloud calendar: 7 events put back."]);
 		expectAllSent(plugin, server);
 		drop();
 		await calendar.syncNow();
 		expect(calendar.overview().waiting).toBe(7);
-		expect(texts().at(-1)).toBe("7 events are gone from the calendar. Their tasks are unchanged until you decide.");
+		expect(texts().at(-1)).toBe("7 events are gone from the Nextcloud calendar. Their tasks are unchanged until you decide.");
 	});
 });
 
@@ -596,11 +598,12 @@ describe("the password", () => {
 		const { server, plugin, calendar } = await connected();
 		server.failNext(1, "password");
 		await calendar.syncNow();
-		expect(texts().at(-1)).toBe("Calendar: the server refused the user name or password.");
+		expect(texts().at(-1)).toBe("Nextcloud calendar: the server refused the user name or password.");
 		expect(shown.notices.at(-1)!.buttons.map((b) => b.textContent)).toEqual(["Open settings"]);
 		expect(calendar.overview().problem).toMatchObject({ fix: "changePassword" });
 		const changing = calendar.changePassword();
 		await vi.waitFor(() => dialogButton("Use this password"));
+		expect(dialogs.last!.title).toBe("Change password for the Nextcloud calendar");
 		(dialogs.component as SecretComponent & { changed: (id: string) => void }).changed("another-secret");
 		await press("Use this password");
 		await changing;
@@ -618,7 +621,7 @@ describe("the password", () => {
 		shown.request = vi.fn(() => Promise.reject(new Error("no request is made")));
 		shown.notices.length = 0;
 		await calendarOf(plugin).syncNow();
-		expect(texts()).toEqual(["Calendar: no password is chosen on this device."]);
+		expect(texts()).toEqual(["Nextcloud calendar: no password is chosen on this device."]);
 		expect(shown.notices[0]!.buttons.map((b) => b.textContent)).toEqual(["Open settings"]);
 		expect(calendarOf(plugin).overview().problem).toMatchObject({ reason: "no password is chosen on this device" });
 		expect(shown.request).not.toHaveBeenCalled();
@@ -698,15 +701,20 @@ describe("one device syncs", () => {
 
 	it("turned off, nothing runs and the command is gone; the calendar and the tasks stay", async () => {
 		const { server, plugin, calendar } = await connected();
+		const second = await connectSecond(plugin);
 		const command = commands.find(({ id }) => id === "sync-calendar-now")!;
-		expect(command.checkCallback!(true)).toBe(true);
+		const offText = (label: string) => `${label}: sync is off for this device. The calendar and your tasks stay as they are.`;
 		await calendar.setOn(false);
-		expect(texts().at(-1)).toBe(SWITCHED_OFF_TEXT);
+		expect(texts().at(-1)).toBe(offText("Nextcloud calendar"));
+		// The other one goes on.
+		expect(command.checkCallback!(true)).toBe(true);
+		await calendarOf(plugin, 1).setOn(false);
+		expect(texts().at(-1)).toBe(offText("CalDAV calendar"));
 		expect(command.checkCallback!(true)).toBe(false);
-		const requests = server.requests.length;
-		await calendar.syncNow();
-		expect(server.requests).toHaveLength(requests);
-		expect(stateOf(plugin).calendarLinks.size).toBe(2);
+		const requests = [server.requests.length, second.requests.length];
+		await hostOf(plugin).syncNow();
+		expect([server.requests.length, second.requests.length]).toEqual(requests);
+		expect(stateOf(plugin).calendarLinks.size).toBe(4);
 	});
 
 	it("a phone with the same files never syncs", async () => {

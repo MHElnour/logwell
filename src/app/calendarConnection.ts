@@ -1,7 +1,7 @@
 import { serverAddress } from "../domain/caldav/address";
 import { type ID, isRecord } from "../domain/types";
 
-// Which calendar the tasks sync with, as the settings keep it, and the services the settings offer.
+// Which calendars the tasks sync with, as the settings keep them, and the services the settings offer.
 
 /** A secret id as Obsidian allows it: lowercase letters, digits and single dashes. "" means none chosen. */
 export function isSecretId(id: unknown): id is string {
@@ -16,6 +16,8 @@ export interface PasswordGuide {
 
 interface CalendarService {
 	name: string;
+	/** What a sentence calls it, where `name` does not read well there. */
+	shortName?: string;
 	/** The address of its server; null when the user types one. */
 	address: string | null;
 	/** An example for the address field. */
@@ -67,11 +69,18 @@ export const CALENDAR_SERVICES: Readonly<Record<string, CalendarService>> = {
 	},
 	other: {
 		name: "Other (CalDAV)",
+		shortName: "CalDAV",
 		example: "https://calendar.example.com",
 		...OWN_SERVER,
 		passwordText: "If your service offers app passwords, create one for Logwell.",
 	},
 };
+
+/** How a notice or a dialog tells one connected calendar from another: by its service, as all can have one name. */
+export function calendarLabel(service: string): string {
+	const { name, shortName = name } = CALENDAR_SERVICES[service]!;
+	return `${shortName} calendar`;
+}
 
 /** The calendar Logwell makes on the server. */
 export const CALENDAR_NAME = "Logwell";

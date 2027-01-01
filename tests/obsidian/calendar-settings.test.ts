@@ -220,6 +220,7 @@ describe("the steps to an app password", () => {
 	it("Change password offers them above itself and stays as it was", async () => {
 		const picked = pickPassword({} as never, "logwell-calendar", "icloud", "");
 		const change = dialogs.last!;
+		expect(change.title).toBe("Change password for the iCloud calendar");
 		showMeHow(change.contentEl);
 		expect(dialogs.last!.title).toBe("Create an app password for iCloud");
 		dialogButton("Done").click();

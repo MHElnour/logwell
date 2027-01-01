@@ -267,11 +267,11 @@ describe("events that are gone", () => {
 
 describe("what a sync ends with", () => {
 	it.each<[CalendarSyncFailure["kind"], string]>([
-		["unauthorized", "Calendar: the server refused the user name or password."],
-		["network", "Calendar: the server could not be reached."],
-		["calendar-gone", 'Calendar: the "Logwell" calendar no longer exists on the server.'],
-		["not-saved", "Calendar: the database could not be saved."],
-		["bad-response", "Calendar: the server gave an answer that Logwell cannot use."],
+		["unauthorized", "CalDAV calendar: the server refused the user name or password."],
+		["network", "CalDAV calendar: the server could not be reached."],
+		["calendar-gone", 'CalDAV calendar: the "Logwell" calendar no longer exists on the server.'],
+		["not-saved", "CalDAV calendar: the database could not be saved."],
+		["bad-response", "CalDAV calendar: the server gave an answer that Logwell cannot use."],
 	])("%s is told once while it stays the same, again after a sync that went well", async (kind, text) => {
 		const s = await setup();
 		await s.end(failed(kind));
@@ -310,7 +310,7 @@ describe("what a sync ends with", () => {
 		const s = await quiet();
 		void s.scheduler.syncNow();
 		await s.end();
-		expect(s.notices).toEqual(["Calendar: synced."]);
+		expect(s.notices).toEqual(["CalDAV calendar: synced."]);
 		s.tell.mockReturnValueOnce(true);
 		void s.scheduler.syncNow();
 		await s.end();

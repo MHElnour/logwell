@@ -75,7 +75,7 @@ An orange triangle beside the password means that Obsidian found no password man
 
 Before the first sync, Logwell takes a backup, listed as **Before first sync** under **Backups** on the Data page. Then it sends your open tasks that have a scheduled date and do not repeat.
 
-The settings show **Sending your tasks** with the number sent, and you can keep working. A notice such as "Calendar: 12 tasks sent." tells you when it is done.
+The settings show **Sending your tasks** with the number sent, and you can keep working. A notice such as "iCloud calendar: 12 tasks sent." tells you when it is done.
 
 To pause it, choose **Stop**. Nothing syncs until you choose **Continue**, which sends the rest. Nothing is sent twice.
 
@@ -195,19 +195,21 @@ Nothing retries in a loop. The next try is your next edit or the next check of t
 
 ### While it syncs
 
+A notice names the calendar it is about, such as "iCloud calendar" or "Nextcloud calendar". For another server it says "CalDAV calendar". The table leaves the name out.
+
 | Notice | What to do |
 | --- | --- |
-| "Calendar: no password is chosen on this device." | Choose **Open settings**, then **Change password…**. |
-| "Calendar: the server refused the user name or password." | Create a new app password if the old one no longer works. Then choose **Change password…** in the settings. |
-| "Calendar: the server could not be reached." | Check your connection. Your changes are kept. |
-| "Calendar: the server asks to wait." or "Calendar: the server has a problem." | Wait. Your changes are kept. |
-| "Calendar: the server refused access to the calendar." | Check on the server that your account may still change the calendar. |
-| "Calendar: the server gave an answer that Logwell cannot use." | Wait. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
-| "Calendar: the "Logwell" calendar no longer exists on the server." | Your tasks and dates are unchanged. In the settings, choose **Create it again…** to make a new calendar and send your tasks. |
-| "Calendar: the database cannot be written now." or "Calendar: the database could not be saved." | See [Troubleshooting](troubleshooting.md). |
+| "… calendar: no password is chosen on this device." | Choose **Open settings**, then **Change password…**. |
+| "… calendar: the server refused the user name or password." | Create a new app password if the old one no longer works. Then choose **Change password…** in the settings. |
+| "… calendar: the server could not be reached." | Check your connection. Your changes are kept. |
+| "… calendar: the server asks to wait." or "… calendar: the server has a problem." | Wait. Your changes are kept. |
+| "… calendar: the server refused access to the calendar." | Check on the server that your account may still change the calendar. |
+| "… calendar: the server gave an answer that Logwell cannot use." | Wait. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
+| "… calendar: the "Logwell" calendar no longer exists on the server." | Your tasks and dates are unchanged. In the settings, choose **Create it again…** to make a new calendar and send your tasks. |
+| "… calendar: the database cannot be written now." or "… calendar: the database could not be saved." | See [Troubleshooting](troubleshooting.md). |
 | "Calendar sync stopped: the calendar is no longer connected…" | It was disconnected on another device. Connect it again if you want to sync. |
-| "The event of "…" repeats, so Logwell leaves it alone." | Remove the repeat in your calendar app. |
-| "The event of "…" cannot be read, so Logwell leaves it alone." | Delete the event in your calendar app. If the task's scheduled date is cleared, choose **Undo** to get it back with a new event. |
-| "The event of "…" could not be synced…" | Logwell tries again at every sync. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
+| "The event of "…" in the … calendar repeats, so Logwell leaves it alone." | Remove the repeat in your calendar app. |
+| "The event of "…" in the … calendar cannot be read, so Logwell leaves it alone." | Delete the event in your calendar app. If the task's scheduled date is cleared, choose **Undo** to get it back with a new event. |
+| "The event of "…" in the … calendar could not be synced…" | Logwell tries again at every sync. If it keeps coming back, [report it](troubleshooting.md#report-a-bug). |
 
 See also [Settings and commands](settings-and-commands.md#calendar-sync-beta) for every setting.

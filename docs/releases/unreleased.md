@@ -23,6 +23,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 
 ## Changed
 
+- (#382) Calendar sync notices and windows name the calendar they are about, such as "iCloud calendar".
 - Logwell is now under the GPL-3.0 license instead of MIT. It stays free and open source, and nothing changes in how you use it.
 - (#282) **New access key** now says that Logwell never sends note text to an AI app. An app that can open files on your computer can still read your notes by itself.
 - (#282) A connected AI app can make as many calls as it needs. The limit of 120 calls a minute is gone.
