@@ -82,6 +82,7 @@ async function restoreSharedState(): Promise<void> {
 
 		app.workspace.detachLeavesOfType("checkpoint-app");
 		app.workspace.detachLeavesOfType("markdown");
+		app.workspace.detachLeavesOfType("checkpoint-pinned-tasks");
 		for (const el of Array.from(document.querySelectorAll<HTMLElement>(".cp-app"))) {
 			el.style.width = "";
 		}

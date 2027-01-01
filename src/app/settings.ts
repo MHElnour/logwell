@@ -3,6 +3,7 @@ import { deviceZone } from "../domain/ports";
 import { clamp, isFiniteNumber } from "../domain/text";
 import { isValidZone } from "../domain/time";
 import { type CalendarConnection, isSecretId, readConnection } from "./calendarConnection";
+import { type Pin, readPins } from "./pins";
 import { type DateLocale, isOneOf, type WeekStart } from "../domain/types";
 
 // Plugin settings (saved with saveData under plugin.settings).
@@ -65,6 +66,8 @@ export interface CheckpointSettings {
 	calendars: readonly CalendarConnection[];
 	/** Minutes between two syncs with each calendar, 5 to 60. */
 	calendarSyncMinutes: number;
+	/** The tasks pinned to the panel, in the order they were pinned. */
+	pinnedTasks: readonly Pin[];
 }
 
 /** The secret id used until the user chooses another one (Obsidian takes lowercase letters, digits and dashes). */
@@ -99,6 +102,7 @@ export const DEFAULT_SETTINGS: CheckpointSettings = {
 	tickTickSecretId: TICKTICK_DEFAULT_SECRET_ID,
 	calendars: [],
 	calendarSyncMinutes: 5,
+	pinnedTasks: [],
 };
 
 export const TRASH_RETENTION_DAYS = 30;
@@ -137,6 +141,7 @@ export function sanitizeSettings(raw: unknown): CheckpointSettings {
 	// Up to 0.8.0 there was one calendar, with its secret beside it.
 	const calendars: unknown[] = Array.isArray(r.calendars) ? r.calendars : [{ ...(r.calendarConnection as object | null), secretId: r.calendarSecretId }];
 	s.calendars = calendars.flatMap((stored) => readConnection(stored) ?? []);
+	s.pinnedTasks = readPins(r.pinnedTasks);
 	return s;
 }
 

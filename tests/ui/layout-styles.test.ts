@@ -18,6 +18,7 @@ const SECTIONS: [string, RegExp][] = [
 	["M5 focus", /^(\.checkpoint-view |\.status-bar-item\.cp-focus-status)/],
 	["M6 habits", /^\.checkpoint-(view|habit-dialog)/],
 	["#4 dashboard block", /^(\.checkpoint-view ?|\.cm-embed-block )\.cp-block\b/],
+	["#385 pinned tasks", /^\.checkpoint-view \.cp-pins\b/],
 	["Issue #6 TickTick sync", /^\.checkpoint-(view|tt-dialog)/],
 	["M7 recurrence", /^\.(cp-root|checkpoint-(view|quick-add-modal)) /],
 	["Settings cards", /^\.cp-settings-/],

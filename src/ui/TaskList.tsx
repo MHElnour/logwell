@@ -56,7 +56,7 @@ export function TaskList(props: {
 	showCategory: boolean;
 	emptyText: string;
 	label: string;
-	onSelect: (id: ID) => void;
+	onSelect: (id: ID) => void | Promise<void>;
 	/**
 	 * A task view's Completed group. Omit it where a list mixes open and completed tasks on
 	 * its own (search), which keeps its own collapsed group at the end.

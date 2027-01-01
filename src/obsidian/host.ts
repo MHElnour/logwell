@@ -1,5 +1,6 @@
 import { Component, Keymap, MarkdownRenderer, Menu, Notice, Platform, TFile, normalizePath, setIcon } from "obsidian";
 import { exportFileName, exportFolderName } from "../app/DataService";
+import { isPinned, type Pin } from "../app/pins";
 import type { CheckpointApp } from "../app/App";
 import type { CheckpointSettings } from "../app/settings";
 import { isDomainError } from "../domain/errors";
@@ -11,6 +12,7 @@ import type { SpanDecision } from "../parsing";
 import type { ButtonSpec, HabitDialogOptions, MenuSpec, NewListOptions, QuickAddPreset, SectionId, TagDialogOptions, TickTickUi, UiHost } from "../ui/host";
 import { CHECKPOINT_VIEW_TYPE, CheckpointView } from "./CheckpointView";
 import { habitDialog } from "./habitDialog";
+import { PINNED_VIEW_TYPE } from "./PinnedTasksView";
 import { tagDialog } from "./tagDialog";
 import { showImportPreview } from "./ImportModal";
 import { type PromptField, choose, newListDialog, pickFolder, pickJsonFile, pickListIcon, prompt } from "./modals";
@@ -53,6 +55,14 @@ export class ViewHost implements UiHost {
 
 	settings(): CheckpointSettings {
 		return this.plugin.settings;
+	}
+
+	async savePins(pins: readonly Pin[]): Promise<void> {
+		const isNewPin = pins.some((pin) => !isPinned(this.plugin.settings.pinnedTasks, pin.id));
+		await this.plugin.changeSettings({ pinnedTasks: pins });
+		await this.plugin.onSettingChanged("pinnedTasks");
+		// A panel that is there is not moved or revealed: the user chose where it is.
+		if (isNewPin && this.plugin.app.workspace.getLeavesOfType(PINNED_VIEW_TYPE).length === 0) await this.plugin.openPinnedTasks(false);
 	}
 
 	isPhone(): boolean {

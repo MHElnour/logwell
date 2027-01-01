@@ -103,6 +103,7 @@ export class MarkdownRenderChild extends Component {
 	}
 }
 export const FileView = Stub;
+export const ItemView = Stub;
 export const FuzzySuggestModal = Stub;
 export const Keymap = {};
 export const MarkdownRenderer = {};

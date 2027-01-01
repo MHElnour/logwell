@@ -110,6 +110,7 @@ Open the command palette and type the command's name. Obsidian shows each one wi
 | **Open habits** | Opens the Habits page. |
 | **Open matrix** | Opens the Eisenhower matrix. |
 | **Open search** | Opens the Search page. |
+| **Open pinned tasks** | Shows the **Logwell pinned** panel where you left it, or opens it on the right side. See [Pin tasks to a panel](tasks.md#pin-tasks-to-a-panel). |
 | **Open focus** | Opens the Focus page. If the timer is waiting for an answer after an interruption, it asks again. |
 | **Start focus on selected task** | Starts a focus set on the task selected in the app. It says "Select a task first." when none is selected. |
 | **Pause or resume focus** | Pauses a running timer or resumes a paused one. If the timer is waiting for an answer after an interruption, it asks that question. Shown while a timer exists. |

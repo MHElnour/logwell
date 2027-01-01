@@ -67,6 +67,9 @@ export const ICON = {
 	restore: "rotate-ccw",
 	/** Start or resume a focus timer. */
 	play: "play",
+	/** "Pin" in the task menu. */
+	pin: "pin",
+	unpin: "pin-off",
 } as const;
 
 type StoredIcon = { kind: "lucide"; name: string } | { kind: "emoji"; text: string };

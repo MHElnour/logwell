@@ -86,6 +86,18 @@ On a repeating task, the note belongs to the date the task is on. See [Link a no
 
 Logwell never copies, edits, or deletes your notes, except a note created by [TickTick sync](ticktick-sync.md).
 
+## Pin tasks to a panel
+
+When a few tasks matter most, you can keep them in a small panel beside your notes. You can pin up to 5 open tasks, subtasks included.
+
+1. Right-click a task and choose **Pin**. If there is no **Logwell pinned** panel yet, it opens on the right side with the task in it.
+2. In the panel, click a checkbox to complete its task. Click a row to open the task in the app, or right-click it for the row menu.
+3. To take a task out of the panel, right-click it and choose **Unpin**.
+
+It is a normal Obsidian panel. Drag it to either side, above or below another panel, or into a tab or window of its own, and Obsidian keeps it there. If you closed it, run the command **Open pinned tasks**.
+
+A completed or deleted task leaves the panel. **Undo** or restoring it brings it back, unless you pinned or unpinned a task in the meantime. A repeating task stays pinned when you complete it.
+
 ## Duplicate or delete a task
 
 - To make a copy, choose **Duplicate**. You get an open copy below the task, with the same details and note link, and copies of its subtasks. A copy of a repeating task keeps its repeat.
@@ -134,6 +146,7 @@ To change something, click its field. A small window opens below it, and you can
 You can do a lot with a task without opening it. Right-click its row, or press the Context menu key or Shift+F10, to open the row menu:
 
 - **Open details**, **Complete** or **Reopen**, **Start focus**, **Duplicate**, and **Delete**.
+- **Pin** or **Unpin** on open tasks. See [Pin tasks to a panel](#pin-tasks-to-a-panel).
 - **Schedule for today**, **Schedule for tomorrow**, **Schedule for next week**, and **Clear schedule**, which is disabled on repeating tasks.
 - **Priority** items, **Move to list…**, **Move to section…** on top-level tasks in lists with sections, and **Move to quadrant** items.
 - On repeating tasks: **Skip this occurrence**, **Edit repeat…**, and **Stop repeating**.
@@ -180,6 +193,7 @@ When the focused row leaves the list, for example because you completed or delet
 ## Good to know
 
 - **Title length:** A task title can be up to 500 characters.
+- **Pins and databases:** Pins are kept with Logwell's settings, not in your database. If you switch to another database and pin or unpin there, the pins of the first one are lost.
 - **Read-only databases:** While the database is read-only, Undo is refused like any other change.
 - **Undo after a TickTick sync:** After a sync, Undo refuses some steps, and they leave the history. This happens when:
   - A synced task or section uses a tag, list, or section you just created.
