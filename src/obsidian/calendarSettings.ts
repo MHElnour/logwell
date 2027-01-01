@@ -6,9 +6,10 @@ import { accentClass } from "../ui/accent";
 import { formatAgo } from "../ui/format";
 import { describePassword } from "./calendarDialogs";
 import type { CalendarLoginForm } from "./calendarFlow";
-import type { CalendarHost, CalendarOverview } from "./calendarHost";
+import type { CalendarHost } from "./calendarHost";
 import { goneText, UNTIL_DECIDED } from "./calendarNotices";
 import type { CalendarProgress } from "./calendarScheduler";
+import type { CalendarOverview, ConnectedCalendar } from "./connectedCalendar";
 import { el } from "./dom";
 import { syncMinutesControl } from "./syncScheduler";
 
@@ -19,7 +20,7 @@ export interface CalendarSettingsDeps {
 	app: App;
 	settings: () => CheckpointSettings;
 	/** The calendar of the open database; null while none is open. */
-	host: () => Pick<CalendarHost, "events" | "overview" | "connect" | "disconnect" | "setOn" | StatusAction> | null;
+	host: () => (Pick<CalendarHost, "events" | "connect"> & { calendars: readonly Pick<ConnectedCalendar, "overview" | "disconnect" | "setOn" | StatusAction>[] }) | null;
 	/** What is typed so far. The rows write to it. */
 	form: CalendarLoginForm;
 	/** Draws the group again. */
@@ -69,7 +70,8 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 	const connection = () => deps.settings().calendarConnection;
 	const isConnected = () => connection() !== null;
 	const isNew = () => !isConnected();
-	const isOn = () => (deps.host()?.overview()?.state ?? "off") !== "off";
+	const calendar = () => deps.host()?.calendars[0];
+	const isOn = () => (calendar()?.overview().state ?? "off") !== "off";
 	const service = () => CALENDAR_SERVICES[form.service]!;
 	const isFilledIn = () => (service().address !== null || form.address.trim() !== "") && form.userName.trim() !== "" && form.secretId !== "" && deps.host() !== null;
 	/** Set by the Connect row, for the fields to enable its button. */
@@ -153,9 +155,9 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 				setting.addToggle((toggle) =>
 					toggle
 						.setValue(isOn())
-						.setDisabled(deps.host()?.overview() == null)
+						.setDisabled(calendar() === undefined)
 						.onChange((value) => {
-							void deps.host()?.setOn(value).catch(deps.error);
+							void calendar()?.setOn(value).catch(deps.error);
 							deps.refresh();
 						}),
 				);
@@ -192,7 +194,7 @@ export function calendarSettingItems(deps: CalendarSettingsDeps): SettingDefinit
 						button
 							.setButtonText("Disconnect…")
 							.setDisabled(deps.host() === null)
-							.onClick(() => run(deps.host()?.disconnect())),
+							.onClick(() => run(calendar()?.disconnect())),
 					);
 			},
 		},
@@ -206,9 +208,9 @@ function statusRow(deps: CalendarSettingsDeps, setting: Setting, run: (done: Pro
 	if (host === null) return undefined;
 	let shown: StatusAction | null = null;
 	const draw = (): void => {
-		const overview = host.overview();
-		if (overview === null) return;
-		const view = calendarStatusView(overview, deps.now());
+		const calendar = host.calendars[0];
+		if (calendar === undefined) return;
+		const view = calendarStatusView(calendar.overview(), deps.now());
 		setting.setName(view.name).setDesc("");
 		const { descEl, controlEl } = setting;
 		if (view.error !== undefined) el(descEl, "span", "cp-settings-error", {}, view.error);
@@ -225,7 +227,7 @@ function statusRow(deps: CalendarSettingsDeps, setting: Setting, run: (done: Pro
 		setting.clear().addButton((button) => {
 			const { label, cta } = ACTIONS[action];
 			button.setButtonText(label).onClick(() => {
-				const done = host[action]();
+				const done = calendar[action]();
 				if (done !== undefined) run(done);
 			});
 			if (cta === true) button.setCta();

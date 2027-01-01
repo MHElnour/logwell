@@ -6,8 +6,8 @@ import { EventBus } from "../../src/app/events";
 import { DEFAULT_SETTINGS } from "../../src/app/settings";
 import { pickPassword } from "../../src/obsidian/calendarDialogs";
 import { NEW_CALENDAR_LOGIN } from "../../src/obsidian/calendarFlow";
-import type { CalendarOverview } from "../../src/obsidian/calendarHost";
 import { type CalendarSettingsDeps, calendarSettingItems, calendarStatusView, type CalendarStatusView } from "../../src/obsidian/calendarSettings";
+import type { CalendarOverview } from "../../src/obsidian/connectedCalendar";
 import { CheckpointSettingTab } from "../../src/obsidian/SettingTab";
 import { settle } from "../ui/app-helpers";
 import { dialogButton, dialogs, type FakeModal } from "./fake-dialog";
@@ -38,10 +38,11 @@ interface Row {
 }
 
 function setup({ connection = null, overview = connection === null ? null : SYNCED, hasDatabase = true }: { connection?: CalendarConnection | null; overview?: CalendarOverview | null; hasDatabase?: boolean } = {}) {
+	/** The host and its calendar in one. */
 	const host = {
 		events: new EventBus<{ changed: undefined }>(),
 		shown: overview,
-		overview: () => host.shown,
+		overview: () => host.shown!,
 		connect: vi.fn(async () => undefined),
 		disconnect: vi.fn(async () => undefined),
 		setOn: vi.fn(async () => undefined),
@@ -58,7 +59,7 @@ function setup({ connection = null, overview = connection === null ? null : SYNC
 	const deps: CalendarSettingsDeps = {
 		app: {} as never,
 		settings: () => ({ ...DEFAULT_SETTINGS, calendarConnection: connection }),
-		host: () => (hasDatabase ? host : null),
+		host: () => (hasDatabase ? { ...host, calendars: overview === null ? [] : [host] } : null),
 		form,
 		refresh,
 		error: (err) => void errors.push(err),
