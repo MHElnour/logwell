@@ -23,6 +23,8 @@ export interface PickerRowLook {
 	parent?: string;
 	/** A small text at the right. */
 	hint?: string;
+	/** The tooltip of the text and of the small text, where they alone do not tell the row apart. */
+	title?: string;
 }
 
 /**
@@ -92,7 +94,7 @@ export function SearchPicker<T>(props: {
 	const rowOf = (row: T | null, i: number) => {
 		const isOn = isChosen(row);
 		const text = row === null ? (none ?? "") : textOf(row);
-		const { mark, parent, hint } = row === null ? ({} as PickerRowLook) : props.lookOf(row);
+		const { mark, parent, hint, title: tooltip } = row === null ? ({} as PickerRowLook) : props.lookOf(row);
 		return (
 			<div
 				key={keyOf(row)}
@@ -110,7 +112,7 @@ export function SearchPicker<T>(props: {
 			>
 				<span class="cp-opt-check">{isOn && <Icon host={host} icon={ICON.check} />}</span>
 				{mark}
-				<span class="cp-opt-label" title={parent === undefined ? text : `${parent} › ${text}`}>
+				<span class="cp-opt-label" title={tooltip ?? (parent === undefined ? text : `${parent} › ${text}`)}>
 					{parent !== undefined && (
 						<>
 							<span class={`cp-parent-prefix cp-picker-parent${parent.length <= SHORT_PARENT_LETTERS ? " is-short" : ""}`}>{parent}</span>
@@ -129,7 +131,11 @@ export function SearchPicker<T>(props: {
 						)}
 					</span>
 				</span>
-				{hint !== undefined && <small class="cp-opt-hint">{hint}</small>}
+				{hint !== undefined && (
+					<small class="cp-opt-hint" title={tooltip}>
+						{hint}
+					</small>
+				)}
 			</div>
 		);
 	};

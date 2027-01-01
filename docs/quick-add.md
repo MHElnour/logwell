@@ -46,7 +46,7 @@ If you also typed a time such as `at 7`, each day comes at 07:00 or 19:00.
 
 ## Fix an unknown list or note
 
-Logwell never creates a list from text, so an `@list` that does not exist stops the save. Press Enter and a picker opens with Inbox selected. Choose a list and the task is saved.
+Logwell never creates a list from text, so an `@list` that does not exist stops the save. Press Enter and a **List** field opens with Inbox in it. Click the field to choose another list, then click **Apply** or press Enter, and the task is saved.
 
 A `[[note]]` that matches several notes shows how many, and you can open the chip to choose one. If you save without a choice, the task has no note and the text stays in the title.
 
@@ -62,7 +62,7 @@ If you would rather pick than type, the add bar has two buttons for it.
 - On **Duration**, pick 15m, 30m, 45m, 1h, 1h30 or 2h, or type the minutes.
 - **Clear** removes the values, and **OK** closes the window.
 
-**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**. In **List** you pick one list, and in **Matrix quadrant** one of the four quadrants. In **Tags** you can switch on more than one.
+**Priority, list, tags and note** opens the priority flags and the rows **List**, **Tags**, **Description note** and **Matrix quadrant**. In **List** you pick one list, and in **Matrix quadrant** one of the four quadrants. In **Tags** you can switch on more than one. **Description note** opens your notes: type part of a name and choose one.
 
 What you pick shows as a chip next to the recognized ones, with × to remove it. A value you set by hand wins over typed text, which then shows as a suggestion such as "Replace date?".
 
@@ -70,8 +70,8 @@ In the Quick add task window, **All fields** lists these:
 
 - **Date**, with **Time** beside it. **Time** needs a date first.
 - **Deadline**, **Repeat** and **Duration (min)**.
-- **List**, **Matrix** (**Urgent** and **Important**) and **Tags**.
-- **Note** (**Link existing note**).
+- **List**, **Matrix** (**Urgent** and **Important**) and **Tags**. Click **List** to open your lists, each with its icon.
+- **Note** (**Link existing note**). Type part of a note's name to find it.
 
 A repeating task has no deadline. If you add both, the task is saved without the deadline, and a notice tells you.
 

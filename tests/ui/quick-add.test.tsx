@@ -18,7 +18,7 @@ import { DEADLINE_CLEARED_TEXT } from "../../src/ui/repeatActions";
 import { FakeNotes, appHarness } from "../app/harness";
 import { sequentialIds } from "../helpers";
 import { harness as storeHarness } from "../persistence/fixtures";
-import { click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, notePicker, obsidianElement, type ObsidianElement, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, titleInput, typeInto } from "./app-helpers";
+import { choiceField, choose, click, datePop, dateTool, drawn, formTasks, keydown, labelledBy, mountApp, mountQuickForm, obsidianElement, type ObsidianElement, openChoice, pickerField, pickerRow, popDay, pressFocused, pressKey, pressPlain, q, qa, type QuickFormOptions, quickModel, settle, text, titleInput, typeInto } from "./app-helpers";
 import { WEDNESDAY_CLOCK } from "./repeat-helpers";
 
 // Quick Add UI: real services, real parser, a fake host.
@@ -36,6 +36,8 @@ function savedRepeat(task: Task | undefined) {
 }
 
 const chips = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".cp-qa-chip")];
+/** A short list of the panel of a chip that needs a choice. */
+const panelField = (root: ParentNode, name: string) => choiceField(q(root, ".cp-qa-panel"), name);
 const chipMain = (chip: HTMLElement) => chip.querySelector<HTMLButtonElement>(".cp-qa-chip-main")!;
 
 async function berlinApp(zone = "Europe/Berlin", iso?: string): Promise<CheckpointApp> {
@@ -143,11 +145,10 @@ describe("Unresolved category", () => {
 		await pressKey(input, "Enter");
 		expect(formTasks(m)).toHaveLength(0);
 		expect(m.closed.n).toBe(0);
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		expect(select).not.toBeNull();
-		expect(document.activeElement).toBe(select);
-		expect(select.value).toBe(INBOX_ID);
-		await pressKey(select, "Enter");
+		const field = panelField(m.root, "List");
+		expect(document.activeElement).toBe(field);
+		expect(labelledBy(field)).toBe("List Inbox");
+		await pressKey(field, "Enter");
 		expect(formTasks(m)).toHaveLength(1);
 		expect(formTasks(m)[0]!.title).toBe("Read");
 		expect(formTasks(m)[0]!.categoryId).toBe(INBOX_ID);
@@ -161,8 +162,7 @@ describe("Unresolved category", () => {
 		const input = titleInput(m.root);
 		await typeInto(input, "Read @Hobbies");
 		await pressKey(input, "Enter");
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		const labels = [...select.options].map((o) => o.textContent);
+		const labels = (await openChoice(panelField(m.root, "List"))).map(text);
 		expect(labels).toContain("Study");
 		expect(labels.some((l) => l?.includes("book-open"))).toBe(false);
 	});
@@ -171,18 +171,28 @@ describe("Unresolved category", () => {
 		const m = await mountForm();
 		const study = await m.app.categories.create("Study");
 		await settle();
-		const catSelect = [...m.root.querySelectorAll<HTMLSelectElement>(".cp-quick-add-fields select")].find((s) =>
-			[...s.options].some((o) => o.value === study.id),
-		)!;
-		catSelect.value = study.id;
-		catSelect.dispatchEvent(new Event("change", { bubbles: true }));
+		await choose(choiceField(q(m.root, ".cp-quick-add-fields"), "List"), "Study");
+		await typeInto(titleInput(m.root), "x @Hobbies");
+		await pressKey(titleInput(m.root), "Enter");
+		const field = panelField(m.root, "List");
+		expect(labelledBy(field)).toBe("List Study");
+		await pressKey(field, "Enter");
+		expect(formTasks(m)[0]!.categoryId).toBe(study.id);
+	});
+
+	it("a list picked by hand and then deleted gives way to Inbox in the picker, and Apply saves there", async () => {
+		const m = await mountForm();
+		const study = await m.app.categories.create("Study");
+		await settle();
+		await choose(choiceField(q(m.root, ".cp-quick-add-fields"), "List"), "Study");
+		await m.app.categories.delete(study.id);
 		await settle();
 		await typeInto(titleInput(m.root), "x @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		expect(select.value).toBe(study.id);
-		await pressKey(select, "Enter");
-		expect(formTasks(m)[0]!.categoryId).toBe(study.id);
+		expect(labelledBy(panelField(m.root, "List"))).toBe("List Inbox");
+		await click(q(m.root, ".cp-qa-panel .cp-qa-apply"));
+		await pressKey(titleInput(m.root), "Enter");
+		expect(formTasks(m)[0]).toMatchObject({ title: "x", categoryId: INBOX_ID });
 	});
 
 	it("a subtask with an unknown category is not blocked; the text stays in the title", async () => {
@@ -205,10 +215,8 @@ describe("Unresolved category", () => {
 		const study = await m.app.categories.create("Study");
 		await typeInto(titleInput(m.root), "Read @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		select.value = study.id;
-		select.dispatchEvent(new Event("change", { bubbles: true }));
-		await pressKey(select, "Enter");
+		await choose(panelField(m.root, "List"), "Study");
+		await pressKey(panelField(m.root, "List"), "Enter");
 		expect(formTasks(m)[0]!.categoryId).toBe(study.id);
 		expect(formTasks(m)[0]!.title).toBe("Read");
 	});
@@ -348,10 +356,13 @@ describe("Notes", () => {
 		await typeInto(titleInput(m.root), "Draft [[Plan]]");
 		chipMain(chips(m.root)[0]!).click();
 		await settle();
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		expect([...select.options].map((o) => o.value)).toEqual(["A/Plan.md", "B/Plan.md"]);
-		select.value = "B/Plan.md";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
+		const field = panelField(m.root, "Note");
+		const options = await openChoice(field);
+		expect(options.map(text)).toEqual(["A/Plan.md", "B/Plan.md"]);
+		expect(options.map((o) => o.querySelector<HTMLElement>("[title]")?.title)).toEqual(["A/Plan.md", "B/Plan.md"]);
+		await choose(field, "B/Plan.md");
+		// The closed field names its value by the element that shows it.
+		expect(document.getElementById(field.getAttribute("aria-labelledby")!.split(" ")[1]!)!.title).toBe("B/Plan.md");
 		m.root.querySelector<HTMLButtonElement>(".cp-qa-panel .cp-qa-apply")!.click();
 		await settle();
 		await pressKey(titleInput(m.root), "Enter");
@@ -451,13 +462,12 @@ describe("Choices and suggestions", () => {
 		expect(chip.getAttribute("data-status")).toBe("choice");
 		chipMain(chip).click();
 		await settle();
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		const labels = [...select.options].map((o) => o.textContent);
-		expect(labels).toEqual(expect.arrayContaining([expect.stringContaining("17:00")]));
-		const idx = labels.findIndex((l) => l?.includes("17:00"));
-		select.selectedIndex = idx;
-		select.dispatchEvent(new Event("change", { bubbles: true }));
-		await pressKey(select, "Enter");
+		const field = panelField(m.root, "Value");
+		const labels = (await openChoice(field)).map(text);
+		const later = labels.find((label) => label.includes("17:00"))!;
+		await choose(field, later);
+		expect(chips(m.root)[0]!.getAttribute("data-status")).toBe("choice");
+		await pressKey(field, "Enter");
 		expect(chips(m.root)[0]!.getAttribute("data-status")).toBe("applied");
 		await pressKey(titleInput(m.root), "Enter");
 		const task = formTasks(m)[0]!;
@@ -648,11 +658,85 @@ describe("Keyboard", () => {
 		const m = await mountForm();
 		await typeInto(titleInput(m.root), "Read @Hobbies");
 		await pressKey(titleInput(m.root), "Enter");
-		const select = m.root.querySelector<HTMLSelectElement>(".cp-qa-panel select")!;
-		const evt = await pressKey(select, "Escape");
+		const evt = await pressKey(panelField(m.root, "List"), "Escape");
 		expect(m.root.querySelector(".cp-qa-panel")).toBeNull();
 		expect(evt.defaultPrevented).toBe(true);
 		expect(formTasks(m)).toHaveLength(0);
+	});
+});
+
+describe("The short lists of the Quick Add window", () => {
+	const fieldsOf = (root: HTMLElement) => q(root, ".cp-quick-add-fields");
+
+	it.each<[place: string, open: (m: { root: HTMLElement }) => Promise<HTMLButtonElement>]>([
+		["List in All fields", async (m) => choiceField(fieldsOf(m.root), "List")],
+		[
+			"a chip's panel",
+			async (m) => {
+				await typeInto(titleInput(m.root), "Read @Hobbies");
+				await pressKey(titleInput(m.root), "Enter");
+				return panelField(m.root, "List");
+			},
+		],
+		[
+			"the repeat picker",
+			async (m) => {
+				await click(q(m.root, ".cp-repeat-button"));
+				await click(q(m.root, '[data-option="custom"]'));
+				await click(q(m.root, '.cp-segmented [data-option="monthly"]'));
+				return choiceField(fieldsOf(m.root), "Weekday");
+			},
+		],
+		[
+			"the note field of All fields",
+			async (m) => q<HTMLButtonElement>(m.root, ".cp-quick-add-note .cp-field-action"),
+		],
+		[
+			"the note row of the more menu",
+			async (m) => {
+				await click(q(m.root, '.cp-qa-tool[data-tool="more"]'));
+				return q<HTMLButtonElement>(m.root, '.cp-pop-row[data-row="note"]');
+			},
+		],
+	])("Escape closes only the card of %s, and gives its field the focus back", async (_place, open) => {
+		const m = await mountForm({ notePaths: () => ["Budget.md"] });
+		const field = await open(m);
+		await click(field);
+		expect(m.root.querySelector(".cp-line-pop")).not.toBeNull();
+
+		expect(m.closeOverlay()).toBe(true);
+		await settle();
+
+		expect(field.parentElement!.querySelector('[role="dialog"]')).toBeNull();
+		expect(field.isConnected).toBe(true);
+		expect(document.activeElement).toBe(field);
+	});
+
+	it("Enter on an option of the open card of a chip's panel does not apply the panel", async () => {
+		const m = await mountForm();
+		await typeInto(titleInput(m.root), "Read @Hobbies");
+		await pressKey(titleInput(m.root), "Enter");
+		await openChoice(panelField(m.root, "List"));
+
+		await pressFocused("Enter");
+
+		expect(m.root.querySelector(".cp-qa-panel")).not.toBeNull();
+		expect(formTasks(m)).toHaveLength(0);
+	});
+
+	it("List shows each list with its icon, and is disabled for a subtask", async () => {
+		const m = await mountForm();
+		const study = await m.app.categories.create("Study", "book-open");
+		const parent = (await m.app.tasks.create({ title: "Parent", categoryId: study.id })).task;
+		await settle();
+		const options = await openChoice(choiceField(fieldsOf(m.root), "List"));
+		expect(options.find((o) => text(o) === "Study")!.querySelector('[data-icon="book-open"]')).not.toBeNull();
+		m.unmount();
+
+		const sub = await mountForm({ app: m.app, preset: { parentId: parent.id } });
+		const field = choiceField(fieldsOf(sub.root), "List");
+		expect(labelledBy(field)).toBe("List Study");
+		expect(field.disabled).toBe(true);
 	});
 });
 
@@ -729,31 +813,32 @@ describe("Focus moves of Quick Add", () => {
 
 	describe("after the note picker", () => {
 		const MORE = '.cp-qa-tool[data-tool="more"]';
+		const ROW = '.cp-pop-row[data-row="note"]';
 		const LINK = ".cp-quick-add-note .cp-field-action";
 		const NOTE = '.cp-qa-manual[data-kind="note"]';
 		/** The form with its note picker open, from the more menu or from the button of All fields. */
 		async function openPicker(from: "menu" | "field") {
-			const picker = notePicker();
-			const m = await mountForm({ pickNote: picker.pickNote });
+			const m = await mountForm({ notePaths: () => ["Budget.md"] });
 			if (from === "menu") await click(q(m.root, MORE));
-			const opener = q(m.root, from === "menu" ? '.cp-pop-row[data-row="note"]' : LINK);
+			const opener = q(m.root, from === "menu" ? ROW : LINK);
 			opener.focus();
 			await click(opener);
-			// The picker keeps the focus it took.
-			expect([m.root.querySelector(".cp-pop"), document.activeElement!.parentElement]).toEqual([null, document.body]);
-			return { m, picker };
+			expect(document.activeElement).toBe(pickerField(m.root));
+			return m;
 		}
 
 		it.each([
-			["a pick from the more menu", "menu", "Budget.md", MORE],
-			["a cancel from the more menu", "menu", null, MORE],
-			["a pick from All fields, whose button is gone", "field", "Budget.md", MORE],
-			["a cancel from All fields, back on its button", "field", null, LINK],
-		] as const)("#4: the focus is not lost after %s", async (_name, from, path, focus) => {
-			const { m, picker } = await openPicker(from);
-			picker.close(path);
+			["a pick from the more menu, which closes", "menu", "pick", MORE],
+			["a cancel from the more menu, which stays open", "menu", "cancel", ROW],
+			["a pick from All fields, whose button is gone", "field", "pick", MORE],
+			["a cancel from All fields, back on its button", "field", "cancel", LINK],
+		] as const)("#4: the focus is not lost after %s", async (_name, from, end, focus) => {
+			const m = await openPicker(from);
+			if (end === "pick") await click(pickerRow(m.root, "Budget.md"));
+			else await pressFocused("Escape");
 			await settle();
-			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect(m.root.querySelector(".cp-picker-pop")).toBeNull();
+			expect(m.root.querySelector(NOTE) !== null).toBe(end === "pick");
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
@@ -761,33 +846,23 @@ describe("Focus moves of Quick Add", () => {
 			["the button that takes its place", "", LINK],
 			["the title, when the note typed there takes its place", "Read [[Plan]]", ".cp-quick-add-title"],
 		])("#351: removing the note link moves the focus to %s", async (_name, typed, focus) => {
-			const m = await mountForm({ pickNote: async () => "Budget.md", resolveNote: () => ["Plan.md"] });
+			const m = await mountForm({ notePaths: () => ["Budget.md"], resolveNote: () => ["Plan.md"] });
 			await typeInto(titleInput(m.root), typed);
 			await click(q(m.root, MORE));
-			await click(q(m.root, '.cp-pop-row[data-row="note"]'));
+			await click(q(m.root, ROW));
+			await click(pickerRow(m.root, "Budget.md"));
 			const remove = q<HTMLButtonElement>(m.root, '[aria-label="Remove note link"]');
 			remove.focus();
 			await click(remove);
 			expect(document.activeElement).toBe(q(m.root, focus));
 		});
 
-		it.each(["Budget.md", null])("#4: the focus stays where the user moved it before the picker answered (%s)", async (path) => {
-			const { m, picker } = await openPicker("menu");
-			picker.close(path);
+		it("#4: the focus moved elsewhere closes the picker without a pick, and stays there", async () => {
+			const m = await openPicker("menu");
 			titleInput(m.root).focus();
 			await settle();
-			expect(m.root.querySelector(NOTE) !== null).toBe(path !== null);
+			expect([m.root.querySelector(".cp-picker-pop"), m.root.querySelector(NOTE)]).toEqual([null, null]);
 			expect(document.activeElement).toBe(titleInput(m.root));
-		});
-
-		it("#4: does nothing for a form that is gone by then", async () => {
-			const { m } = await quickModel();
-			const picker = notePicker();
-			const done = m.linkPickedNote(picker.pickNote);
-			m.dispose();
-			picker.close("Budget.md");
-			await done;
-			expect([m.focus, m.notePathValue()]).toEqual([null, null]);
 		});
 	});
 });
@@ -845,9 +920,9 @@ describe("Inline add bar", () => {
 		await typeInto(input, "Later @Nowhere");
 		await pressKey(input, "Enter");
 		expect(h.app.store.state.tasks.size).toBe(1);
-		const select = root.querySelector<HTMLSelectElement>(".cp-add-bar .cp-qa-panel select")!;
-		expect(document.activeElement).toBe(select);
-		await pressKey(select, "Enter");
+		const field = panelField(q(root, ".cp-add-bar"), "List");
+		expect(document.activeElement).toBe(field);
+		await pressKey(field, "Enter");
 		expect(h.app.store.state.tasks.size).toBe(2);
 	});
 });
@@ -1328,18 +1403,23 @@ describe("repeats in Quick Add", () => {
 
 	describe("a typed repeat with a bare hour", () => {
 		const chipOf = (root: HTMLElement) => q(root, '.cp-qa-chip[data-kind="recurrence"]');
-		const panelOptions = (root: HTMLElement) => [...q<HTMLSelectElement>(root, ".cp-qa-panel select").options].map((o) => o.textContent);
+		/** The values the panel offers; its card is closed again. */
+		async function panelOptions(root: HTMLElement) {
+			const options = (await openChoice(panelField(root, "Value"))).map(text);
+			await pressKey(document.activeElement!, "Escape");
+			return options;
+		}
 
 		it("asks 09:00 or 21:00 in the same picker a date's bare hour uses", async () => {
 			const m = await mountForm();
 			await typeInto(titleInput(m.root), "Gym tomorrow at 9");
 			await click(q(m.root, '.cp-qa-chip[data-kind="scheduled"] .cp-qa-chip-main'));
-			const forDate = panelOptions(m.root);
+			const forDate = await panelOptions(m.root);
 			await typeInto(titleInput(m.root), "Gym every monday at 9");
 			expect(chipOf(m.root).dataset.status).toBe("choice");
 			await click(q(chipOf(m.root), ".cp-qa-chip-main"));
 			expect(forDate).toEqual(["09:00", "21:00"]);
-			expect(panelOptions(m.root)).toEqual(forDate);
+			expect(await panelOptions(m.root)).toEqual(forDate);
 			expect(q(m.root, ".cp-qa-panel-title").textContent).toBe('Choose a value for "every monday at 9"');
 		});
 
@@ -1347,7 +1427,7 @@ describe("repeats in Quick Add", () => {
 			const m = await mountForm();
 			await typeInto(titleInput(m.root), "Gym every monday at 9");
 			await click(q(chipOf(m.root), ".cp-qa-chip-main"));
-			await typeInto(q<HTMLSelectElement>(m.root, ".cp-qa-panel select"), "1", "change");
+			await choose(panelField(m.root, "Value"), "21:00");
 			await click(q(m.root, ".cp-qa-panel .cp-qa-apply"));
 			expect(chipOf(m.root).dataset.status).toBe("applied");
 			expect(chipOf(m.root).textContent).toContain("Repeat: every Mon");
@@ -1990,7 +2070,7 @@ describe("All fields", () => {
 			["Deadline", rows[1]!.querySelector<HTMLElement>('input[type="date"]')!],
 			["Repeat Never", rows[2]!.querySelector<HTMLElement>("button.cp-repeat-button")!],
 			["Duration (min)", rows[3]!.querySelector<HTMLElement>('input[type="number"]')!],
-			["List", rows[4]!.querySelector<HTMLElement>("select")!],
+			["List Inbox", rows[4]!.querySelector<HTMLElement>("button")!],
 			["Urgent", rows[5]!.querySelectorAll<HTMLElement>('input[type="checkbox"]')[0]!],
 			["Important", rows[5]!.querySelectorAll<HTMLElement>('input[type="checkbox"]')[1]!],
 			["Add tag", rows[6]!.querySelector<HTMLElement>('input[type="text"]')!],

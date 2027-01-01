@@ -1,4 +1,8 @@
-import { ICON, categoryText } from "./icons";
+import { ChoiceField } from "./ChoiceField";
+import { ICON } from "./icons";
+import { closeLinePopover } from "./LinePopover";
+import { NotePicker } from "./NotePicker";
+import { listOptions } from "./OptionList";
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CheckpointApp } from "../app/App";
@@ -29,7 +33,7 @@ export function QuickAddForm(props: {
 	/** Draws the icons. The same object for as long as the form is open. */
 	host: IconHost;
 	keepOpen: () => boolean;
-	pickNote: () => Promise<string | null>;
+	notePaths: () => readonly string[];
 	resolveNote: (linktext: string) => string[];
 	attachTokenSuggest: UiHost["attachTokenSuggest"];
 	onSaved: (title: string, warnings: string[]) => void;
@@ -52,18 +56,19 @@ export function QuickAddForm(props: {
 	});
 	// The Repeat field of "All fields" opens its picker in place; Escape closes it before the modal.
 	const [repeatOpen, setRepeatOpen] = useState(false);
+	const [isPickingNote, setIsPickingNote] = useState(false);
 	const repeatOpenRef = useRef(false);
 	repeatOpenRef.current = repeatOpen;
+	const formRef = useRef<HTMLFormElement>(null);
 	useEffect(() => {
-		// A popover goes first, then a chip picker, then the repeat picker; either way the modal stays open.
+		// The card of a field goes first, then a popover, a chip picker and the repeat picker; either way the modal stays open.
 		props.registerEscape(() => {
-			if (model.closePopover(true) || model.closePanel()) return true;
+			if (closeLinePopover(formRef.current!) || model.closePopover(true) || model.closePanel()) return true;
 			if (!repeatOpenRef.current) return false;
 			setRepeatOpen(false);
 			return true;
 		});
 	}, [model]);
-	const formRef = useRef<HTMLFormElement>(null);
 	useLayoutEffect(() => limitHeldEnter(formRef.current!), []);
 
 	const { host } = props;
@@ -75,12 +80,13 @@ export function QuickAddForm(props: {
 	const dateId = useUniqueId("cp-qa-date");
 	const timeId = useUniqueId("cp-qa-time");
 	const timeHintId = useUniqueId("cp-time-hint");
+	const listId = useUniqueId("cp-qa-list");
 	const needsDate = dates.date === "";
 
 	const onKeyDown = (e: TargetedKeyboardEvent<HTMLFormElement>) => {
 		if (e.key === "Enter" && !e.isComposing && !e.defaultPrevented) {
 			const target = e.target as HTMLElement;
-			if (target.tagName === "BUTTON" || target.tagName === "SELECT") return;
+			if (target.tagName === "BUTTON") return;
 			e.preventDefault();
 			void model.requestSave();
 		}
@@ -105,7 +111,7 @@ export function QuickAddForm(props: {
 				autoFocus
 				weekStart={props.weekStart()}
 				host={host}
-				pickNote={props.pickNote}
+				notePaths={props.notePaths}
 			/>
 			<details class="cp-quick-add-all">
 				<summary>All fields</summary>
@@ -163,21 +169,24 @@ export function QuickAddForm(props: {
 							onInput={(e) => model.setDuration(e.currentTarget.value)}
 						/>
 					</label>
-					<label class="cp-field">
-						<span class="cp-field-label">List</span>
-						<select
-							class="dropdown"
-							value={model.categoryValue()}
-							disabled={parent !== undefined}
-							onChange={(e) => model.setCategory(e.currentTarget.value)}
-						>
-							{categories.map((c) => (
-								<option key={c.id} value={c.id}>
-									{categoryText(c)}
-								</option>
-							))}
-						</select>
-					</label>
+					<div class="cp-field">
+						<span id={listId} class="cp-field-label">
+							List
+						</span>
+						<div class="cp-field-control">
+							<ChoiceField
+								host={host}
+								labelledBy={listId}
+								options={listOptions(host, categories)}
+								value={model.categoryValue()}
+								disabled={parent !== undefined}
+								// A list picked by hand wins over one typed in the title: the chosen one again is no pick.
+								onPick={(id) => {
+									if (id !== model.categoryValue()) model.setCategory(id);
+								}}
+							/>
+						</div>
+					</div>
 					<div class="cp-field">
 						<span class="cp-field-label">Matrix</span>
 						<div class="cp-field-control cp-flag-checks">
@@ -215,13 +224,20 @@ export function QuickAddForm(props: {
 						<span class="cp-field-label">Note</span>
 						<div class="cp-field-control">
 							{notePath === null ? (
-								<button
-									type="button"
-									class="cp-field-action"
-									onClick={() => void model.linkPickedNote(props.pickNote)}
-								>
-									Link existing note
-								</button>
+								<span class="cp-pop-line">
+									<button
+										type="button"
+										class="cp-field-action"
+										aria-haspopup="dialog"
+										aria-expanded={isPickingNote}
+										onClick={() => setIsPickingNote(!isPickingNote)}
+									>
+										Link existing note
+									</button>
+									{isPickingNote && (
+										<NotePicker host={host} paths={props.notePaths} chosen={null} onPick={(path) => model.linkPickedNote(path)} onClose={() => setIsPickingNote(false)} />
+									)}
+								</span>
 							) : (
 								<span class="cp-chip">
 									<span class="cp-chip-text" title={notePath}>

@@ -17,6 +17,7 @@ import { focusedText } from "./focus/format";
 import { focusTotalsOf } from "./focus/totals";
 import { ICON } from "./icons";
 import { LinePopover } from "./LinePopover";
+import { NotePicker } from "./NotePicker";
 import { isFocusLost } from "./popoverKeys";
 import type { OpenProperty, PropertyId } from "./PropertyRow";
 import { hasRepeatEditRequest, isPaneShown, onRepeatEditRequest } from "./repeatActions";
@@ -393,6 +394,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 	const { tasks } = host.app;
 	const note = task.descriptionNote;
 	useLayoutEffect(() => host.onNotesChanged(() => setTick((n) => n + 1)), [host]);
+	const [isPicking, setIsPicking] = useState(false);
 	const areaRef = useRef<HTMLDivElement>(null);
 	/** Set by a button whose write changes the note: the button may go, and the one in its place takes the focus. */
 	const takesFocus = useRef(false);
@@ -411,10 +413,6 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 			host.error(err);
 		});
 	};
-	const link = async () => {
-		const path = await host.pickNote();
-		if (path !== null) await linkPath(path);
-	};
 	const create = () =>
 		attempt(host, async () => {
 			const path = await tasks.createDescriptionNote(task.id);
@@ -424,6 +422,7 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 		// The second click of a double click writes nothing.
 		if (e.detail > 1) return;
 		takesFocus.current = true;
+		setIsPicking(false);
 		try {
 			await tasks.unlinkNote(task.id);
 		} catch (err) {
@@ -432,14 +431,29 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 		}
 	};
 
+	/** What the button that opens the note picker has, and the picker in its line. */
+	const opens = { "aria-haspopup": "dialog", "aria-expanded": isPicking, onClick: () => setIsPicking(!isPicking) } as const;
+	const picker = isPicking && (
+		<NotePicker
+			host={host}
+			paths={() => host.notePaths()}
+			chosen={note?.path ?? null}
+			onPick={(path) => void linkPath(path)}
+			onClose={() => setIsPicking(false)}
+		/>
+	);
+
 	if (note === null) {
 		return (
 			<div ref={areaRef} class="cp-details-section cp-description is-empty">
 				<div class="cp-section-heading">Note</div>
-				<button type="button" class="cp-quiet-row" onClick={() => void link()}>
-					<Icon host={host} icon={ICON.linkNote} />
-					<span>Link existing note</span>
-				</button>
+				<div class="cp-pop-line">
+					<button type="button" class="cp-quiet-row" {...opens}>
+						<Icon host={host} icon={ICON.linkNote} />
+						<span>Link existing note</span>
+					</button>
+					{picker}
+				</div>
 				<button type="button" class="cp-quiet-row" onClick={() => void create()}>
 					<Icon host={host} icon={ICON.createNote} />
 					<span>Create description note</span>
@@ -449,17 +463,21 @@ function DescriptionArea({ host, task, onSelect }: { host: UiHost; task: Task; o
 	}
 
 	const isMissing = !tasks.noteExists(note.path);
+	// The picker is beside the heading, not in it: it takes none of the heading's type.
 	const heading = (
-		<div class="cp-section-heading">
-			<span>Note</span>
-			<span class="cp-description-actions">
-				<button type="button" class="cp-small-action" onClick={() => void link()}>
-					{isMissing ? "Relink" : "Change"}
-				</button>
-				<button type="button" class="cp-small-action" onClick={(e) => void unlink(e)}>
-					Unlink
-				</button>
-			</span>
+		<div class="cp-pop-line">
+			<div class="cp-section-heading">
+				<span>Note</span>
+				<span class="cp-description-actions">
+					<button type="button" class="cp-small-action" {...opens}>
+						{isMissing ? "Relink" : "Change"}
+					</button>
+					<button type="button" class="cp-small-action" onClick={(e) => void unlink(e)}>
+						Unlink
+					</button>
+				</span>
+			</div>
+			{picker}
 		</div>
 	);
 

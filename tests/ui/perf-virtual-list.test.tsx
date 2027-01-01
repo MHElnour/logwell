@@ -749,9 +749,9 @@ describe("collapse", () => {
 
 describe("stylesheet", () => {
 	// The section's scoping and hygiene are checked with the other sections in layout-styles.test.ts.
-	it("the spacer takes its height from a custom property, draws nothing and is scoped to the view", () => {
+	it("the spacer takes its height from a custom property, draws nothing, and does so in the Quick add window too", () => {
 		const section = cssSection("Release B windowed lists");
-		expect(section).toContain(".checkpoint-view .cp-virtual-spacer {");
+		expect(section).toContain(".cp-root .cp-virtual-spacer {");
 		expect(section).toMatch(/height:\s*var\(--cp-virtual-h, 0\)/);
 		expect(section).toMatch(/flex:\s*none/);
 	});

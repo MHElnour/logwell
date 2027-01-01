@@ -171,7 +171,7 @@ describe("Quick Add All fields lines up (#85)", function () {
 			const stacked = tops.every((t, i) => i === 0 || t > tops[i - 1]!);
 			const tagBottom = root.querySelector(".cp-tag-input")!.getBoundingClientRect().bottom;
 			const noteTop = root.querySelector(".cp-quick-add-note")!.getBoundingClientRect().top;
-			const select = root.querySelector<HTMLElement>(".cp-quick-add-fields select")!;
+			const list = root.querySelector<HTMLElement>(".cp-quick-add-fields .cp-choice-field")!;
 			const input = root.querySelector<HTMLElement>('.cp-quick-add-fields input[type="number"]')!;
 			const hint = root.querySelector<HTMLElement>(".cp-quick-add-fields .cp-field-hint");
 			return {
@@ -179,7 +179,7 @@ describe("Quick Add All fields lines up (#85)", function () {
 				columns: lefts.length,
 				stacked,
 				gap: noteTop - tagBottom,
-				selectBg: getComputedStyle(select).backgroundColor,
+				listBg: getComputedStyle(list).backgroundColor,
 				inputBg: getComputedStyle(input).backgroundColor,
 				hint: hint?.textContent ?? "",
 			};
@@ -188,7 +188,7 @@ describe("Quick Add All fields lines up (#85)", function () {
 		expect(r.columns).toBe(1);
 		expect(r.stacked).toBe(true);
 		expect(r.gap).toBeGreaterThanOrEqual(4);
-		expect(r.selectBg).toBe(r.inputBg);
+		expect(r.listBg).toBe(r.inputBg);
 		expect(r.hint).toContain("needs a date");
 	});
 });

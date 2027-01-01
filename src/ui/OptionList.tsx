@@ -6,7 +6,7 @@ import { ICON, categoryText } from "./icons";
 import { focusWhenDrawn } from "./popoverKeys";
 import { onOptionsKeyDown } from "./virtualKeys";
 
-interface Option<T extends string> {
+export interface Option<T extends string> {
 	id: T;
 	label: string;
 	/** A small text at the right. */
@@ -23,8 +23,8 @@ export const listOptions = (host: IconHost, lists: readonly Category[]) =>
 	lists.map((c) => ({ id: c.id, label: categoryText(c), title: categoryText(c), icon: <CategoryIcon host={host} list={c} /> }));
 
 /**
- * A short list to pick one of: the repeat presets, a task's tags in the details, and its list and matrix quadrant there and
- * in Quick Add's more menu. Arrow keys, Home and End move focus; Enter or a click picks.
+ * A short list to pick one of: the repeat presets, a task's tags in the details, its list and matrix quadrant there and
+ * in Quick Add's more menu, and the card of a `ChoiceField`. Arrow keys, Home and End move focus; Enter or a click picks.
  */
 export function OptionList<T extends string>(props: {
 	options: readonly Option<T>[];

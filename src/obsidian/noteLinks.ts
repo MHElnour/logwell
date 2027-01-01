@@ -1,5 +1,13 @@
 import { type App, normalizePath } from "obsidian";
 
+/** The paths of the vault notes that can be linked: `.md` files only, by path. */
+export function notePaths(app: App): string[] {
+	return app.vault
+		.getMarkdownFiles()
+		.map((f) => f.path)
+		.sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * The vault notes a `[[link]]` in Quick Add can mean. `.md` files only.
  * An exact path (with or without `.md`) wins as the single result; otherwise

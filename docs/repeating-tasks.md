@@ -222,7 +222,7 @@ If none of the choices in the list fits, choose **Custom…** in the picker:
 1. Choose **Day**, **Week**, **Month** or **Year**.
 2. In **Every**, type a number from 1 to 999, or change it with the minus and plus buttons or the arrow keys. Years repeat on the month and day of the task's date.
 3. For weeks, pick the weekdays. With none picked, the repeat follows the weekday of the task's date, which has a ring.
-4. For months, choose the day's number, such as **On the 23rd**, a weekday, such as **On the 4th Wednesday**, or **On the last day**. From the 29th on, a shorter month uses its last day.
+4. For months, choose the day's number, such as **On the 23rd**, a weekday, such as **On the 4th Wednesday** (click **4th** or **Wednesday** to change it), or **On the last day**. From the 29th on, a shorter month uses its last day.
 5. Turn on **Count from when I complete it** if you want that. [See below](#count-from-when-you-complete-it).
 6. Choose **Never ends**, **Ends on** a date, or **Ends after** 1 to 999 times. See [Set an end](#set-an-end). For the date, pick a day, or type it, such as "Mar 31", and press Enter.
 7. Choose **Done** to save.
