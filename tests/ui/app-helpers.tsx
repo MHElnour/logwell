@@ -26,9 +26,9 @@ export function unmountAll(): void {
 	for (const undo of cleanups.splice(0).reverse()) undo();
 }
 
-/** Fakes `setTimeout` and `clearTimeout` while keeping `Date` real (the harness has its own clock). */
+/** Fakes the timeouts and intervals while keeping `Date` real (the harness has its own clock). */
 export function fakeTimers(): void {
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 }
 
 /**
@@ -85,8 +85,14 @@ export class U1Host implements UiHost {
 	reminderGesture: UiHost["reminderGesture"] = () => undefined;
 	/** The pinned tasks as saved, which the settings then hold. */
 	pins: CheckpointSettings["pinnedTasks"] = [];
+	/** The companion as saved. */
+	companion: CheckpointSettings["companion"] = DEFAULT_SETTINGS.companion;
 	settings() {
-		return this.pins.length === 0 ? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, pinnedTasks: this.pins };
+		const changed = this.pins.length > 0 || this.companion !== DEFAULT_SETTINGS.companion;
+		return changed ? { ...DEFAULT_SETTINGS, pinnedTasks: this.pins, companion: this.companion } : DEFAULT_SETTINGS;
+	}
+	async saveCompanion(companion: CheckpointSettings["companion"]) {
+		this.companion = companion;
 	}
 	async savePins(pins: CheckpointSettings["pinnedTasks"]) {
 		this.pins = pins;

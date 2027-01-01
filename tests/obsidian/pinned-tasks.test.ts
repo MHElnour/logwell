@@ -102,6 +102,19 @@ describe("saving the pinned tasks", () => {
 	});
 });
 
+describe("saving the companion", () => {
+	it("keeps it in the plugin settings, tells the open views and opens no panel", async () => {
+		const { plugin, save, ensureSideLeaf, host } = await setup();
+		const heard = vi.fn();
+		plugin.events.on("session", heard);
+		await host().saveCompanion("drop");
+		expect(plugin.settings.companion).toBe("drop");
+		expect(save.mock.calls.at(-1)![0]).toMatchObject({ companion: "drop" });
+		expect(heard).toHaveBeenCalledOnce();
+		expect(ensureSideLeaf).not.toHaveBeenCalled();
+	});
+});
+
 describe("opening the panel", () => {
 	it("the command shows the one there is, or opens it on the right", async () => {
 		const { commands, ensureSideLeaf } = await setup({ panels: 1 });

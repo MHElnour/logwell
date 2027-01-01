@@ -2,7 +2,7 @@ import { Component, Keymap, MarkdownRenderer, Menu, Notice, Platform, TFile, nor
 import { exportFileName, exportFolderName } from "../app/DataService";
 import { isPinned, type Pin } from "../app/pins";
 import type { CheckpointApp } from "../app/App";
-import type { CheckpointSettings } from "../app/settings";
+import type { CheckpointSettings, Companion } from "../app/settings";
 import { isDomainError } from "../domain/errors";
 import { joinPath, noteNameCandidate } from "../domain/notes";
 import type { FocusSetConfig } from "../domain/focus";
@@ -63,6 +63,11 @@ export class ViewHost implements UiHost {
 		await this.plugin.onSettingChanged("pinnedTasks");
 		// A panel that is there is not moved or revealed: the user chose where it is.
 		if (isNewPin && this.plugin.app.workspace.getLeavesOfType(PINNED_VIEW_TYPE).length === 0) await this.plugin.openPinnedTasks(false);
+	}
+
+	async saveCompanion(companion: Companion): Promise<void> {
+		await this.plugin.changeSettings({ companion });
+		await this.plugin.onSettingChanged("companion");
 	}
 
 	isPhone(): boolean {

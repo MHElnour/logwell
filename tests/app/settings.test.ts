@@ -88,6 +88,18 @@ describe("pinned tasks setting", () => {
 	});
 });
 
+describe("companion setting", () => {
+	it.each<[string, unknown, string]>([
+		["is Stub when the line is missing", {}, "stub"],
+		["is Stub for a name there is not", { companion: "cat" }, "stub"],
+		["is Stub for a broken value", { companion: 7 }, "stub"],
+		["keeps a character", { companion: "newt" }, "newt"],
+		["keeps nobody", { companion: "none" }, "none"],
+	])("%s", (_name, stored, companion) => {
+		expect(sanitizeSettings(stored).companion).toBe(companion);
+	});
+});
+
 describe("focus settings", () => {
 	it("defaults", () => {
 		const s = sanitizeSettings({});

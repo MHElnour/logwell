@@ -3,6 +3,8 @@ import { MAX_PINS, pinnedTasks } from "../app/pins";
 import type { ViewGroup } from "../app/views";
 import { flatEntries } from "../domain/queries";
 import type { ID } from "../domain/types";
+import { CompanionButton } from "./companion/CompanionButton";
+import { CompanionLayer } from "./companion/CompanionLayer";
 import { NO_DATABASE_TEXT } from "./DashboardBlock";
 import { useAppState, useQueryContext } from "./hooks";
 import type { UiHost } from "./host";
@@ -39,7 +41,8 @@ function PinnedList({ host, onOpenTask }: PinnedProps & { host: UiHost }) {
 	const state = useAppState(host);
 	const ctx = useQueryContext(host);
 	const pins = host.settings().pinnedTasks;
-	const open = useMemo(() => flatEntries(pinnedTasks(pins, state.tasks), state.tasks), [pins, state.tasks]);
+	const tasks = useMemo(() => pinnedTasks(pins, state.tasks), [pins, state.tasks]);
+	const open = useMemo(() => flatEntries(tasks, state.tasks), [tasks, state.tasks]);
 	const rootRef = useRef<HTMLDivElement>(null);
 	// The timers that hold a completed row run on the window the panel is in, which may be a pop-out.
 	const entries = useShownWithHeld(open, state.tasks, rootRef.current?.ownerDocument.defaultView ?? undefined);
@@ -52,6 +55,7 @@ function PinnedList({ host, onOpenTask }: PinnedProps & { host: UiHost }) {
 				<span class="cp-group-count">
 					{open.length} of {MAX_PINS}
 				</span>
+				<CompanionButton host={host} />
 			</div>
 			{entries.length === 0 ? (
 				<p class="cp-pins-empty">{NO_PINS_TEXT}</p>
@@ -70,6 +74,7 @@ function PinnedList({ host, onOpenTask }: PinnedProps & { host: UiHost }) {
 					completed={NO_COMPLETED}
 				/>
 			)}
+			<CompanionLayer host={host} tasks={tasks} />
 		</div>
 	);
 }

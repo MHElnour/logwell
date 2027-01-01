@@ -1,6 +1,6 @@
 // The panel of pinned tasks in real Obsidian. Covered here: the command and the panel it opens, a pin from the task
 // menu while no panel exists, the panel after the user moved it and the plugin was reloaded, and what depends on
-// Obsidian's key scopes and background tabs. The rules of pinning and the panel's rows are covered in tests/ui.
+// Obsidian's key scopes, background tabs and real layout. The rules of pinning and the panel's rows are covered in tests/ui.
 import { browser, expect } from "@wdio/globals";
 import {
 	createRepeating,
@@ -131,6 +131,24 @@ describe("Pinned tasks", function () {
 		await browser.keys([MOD_KEY, "Enter"]);
 		await browser.waitUntil(async () => (await getTask(id))?.status === "completed", { timeout: 5000, timeoutMsg: "the task was not completed" });
 		await waitForTitles([]);
+	});
+
+	it("a picked companion climbs onto the checkbox, and a click there completes the task", async function () {
+		const id = await createTask("Call the bank");
+		await pinInApp(id);
+		await waitForTitles(["Call the bank"]);
+		await browser.$(`${PANEL} [aria-label="Companion"]`).click();
+		// The fourth choice is Newt.
+		await (await browser.$$(`${PANEL} [role="option"]`))[3]!.click();
+		await browser.$(`${PANEL} .cp-companion .is-sit, ${PANEL} .cp-companion .is-talk`).waitForExist({ timeout: 15_000, timeoutMsg: "the companion did not sit down" });
+		const offset = await browser.execute((panel) => {
+			const box = (selector: string) => document.querySelector(`${panel} ${selector}`)!.getBoundingClientRect();
+			const [companion, checkbox] = [box(".cp-companion"), box(".cp-task-checkbox")];
+			return [companion.left + companion.width / 2 - (checkbox.left + checkbox.width / 2), companion.bottom - checkbox.top];
+		}, PANEL);
+		expect(offset.map((distance) => Math.abs(distance) <= 3)).toEqual([true, true]);
+		await browser.$(`${PANEL} .cp-task-checkbox`).click();
+		await browser.waitUntil(async () => (await getTask(id))?.status === "completed", { timeout: 5000, timeoutMsg: "the task was not completed" });
 	});
 
 	it("Edit repeat… opens the picker in an app tab that was behind another one", async function () {

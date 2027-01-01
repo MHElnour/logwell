@@ -70,6 +70,8 @@ export const ICON = {
 	/** "Pin" in the task menu. */
 	pin: "pin",
 	unpin: "pin-off",
+	/** The button that chooses the companion of the pinned tasks. */
+	companion: "smile",
 } as const;
 
 type StoredIcon = { kind: "lucide"; name: string } | { kind: "emoji"; text: string };

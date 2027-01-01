@@ -20,6 +20,7 @@ Sections: Added, Changed, Fixed, Security (Removed is also accepted, for a minor
 ## Added
 
 - (#385) You can pin up to 5 tasks to a small panel beside your notes. Choose **Pin** in a task's menu, or run **Open pinned tasks**, and drag the panel wherever you like.
+- (#385) A small companion visits the **Logwell pinned** panel: it sits by a pinned task for a few minutes and cheers when you complete it. The **Companion** button in the panel's header chooses **Stub**, **Acorn**, **Drop**, **Newt** or **None**.
 - (#282) A connected AI app can now change your tasks, with a new access key set to **Read and write**.
 - (#382) Calendar sync works with more than one calendar. Choose **Add calendar…** in the settings. Every connected calendar gets all your scheduled tasks, and a change in one reaches the others.
 
